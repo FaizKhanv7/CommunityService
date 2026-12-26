@@ -1,3 +1,25 @@
+# First Five Feet
+
+![The example house in First Five Feet](first-five-feet/public/example/house.jpg)
+
+Photograph your home and see what wildfire embers would light first. It marks what could burn within five feet of the walls, ranks what to fix, and shows the embers landing in 3D.
+
+**The app is in [first-five-feet](first-five-feet).** To run it:
+
+```
+cd first-five-feet
+npm install
+npm run dev
+```
+
+Open http://localhost:5174 and choose **Use the example house**. No key needed. [Read how it works](first-five-feet/README.md).
+
+By Abishek Mohan, Faiz Khan and Sarthak Bagal.
+
+---
+
+This repo also holds an earlier project, Threshold:
+
 # Threshold
 
 A training simulator for planning emergency entries. You read a 911 call, look over a 3D model of the building, and decide: go in, hold, contain, or pass it up. Then you compare your call with the plan.
