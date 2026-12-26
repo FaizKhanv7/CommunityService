@@ -1,0 +1,92 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, it } from 'vitest'
+import { parseReply } from '../server/groq.ts'
+import { tally } from '../shared/embers.ts'
+import { EXAMPLE_HAZARDS as H, EXAMPLE_WALL, unpackDepth, unpackMasks } from '../shared/example.ts'
+import { Fire } from '../shared/fire.ts'
+import { cameraFrom, footingOf, fromHouse, offsetLine, onGround, toPhoto, toWorld, type Wall } from '../shared/geometry.ts'
+import { buildScene, rulerFrom } from '../shared/scene.ts'
+
+const depth = unpackDepth(new Uint8Array(readFileSync('public/example/depth.bin')).buffer)
+const masks = unpackMasks(JSON.parse(readFileSync('public/example/masks.json', 'utf8')))
+const kinds = H.map(h => h.kind), scene = buildScene(depth, EXAMPLE_WALL, 2 / 3, H.map(h => masks[h.id]))!
+
+/** A wall photographed by a made-up camera, so the right answers are known. */
+function knownWall(aspect: number) {
+  const cam = { aspect, f: 0.78 * Math.max(1, aspect), horizon: 0.31, eye: 5.2 }, L: [number, number] = [-12, 34], R: [number, number] = [9, 25]
+  const at = (p: [number, number], y: number) => toPhoto(cam, [p[0], y, p[1]])
+  const wall: Wall = { topLeft: at(L, 8), topRight: at(R, 8), bottomLeft: at(L, 0), bottomRight: at(R, 0), cornerLeft: false, cornerRight: true }
+  return { cam, L, R, wall }
+}
+
+describe('measuring', () => {
+  it.each([2 / 3, 0.75, 4 / 3])('recovers a known camera and wall, photo shape %f', aspect => {
+    const { cam, L, R, wall } = knownWall(aspect), got = cameraFrom(wall, aspect), foot = footingOf(got, wall)!
+    expect(got.horizon).toBeCloseTo(cam.horizon, 5)
+    expect(foot.length).toBeCloseTo(Math.hypot(L[0] - R[0], L[1] - R[1]), 3)
+    expect(foot.a[1]).toBeCloseTo(34, 3)
+  })
+  it('puts the line five feet from the house all the way round', () => {
+    const { wall } = knownWall(0.75), foot = footingOf(cameraFrom(wall, 0.75), wall)!
+    for (const [x, z] of offsetLine(foot, 5)) expect(fromHouse(foot, x, z)).toBeCloseTo(5, 5)
+  })
+  it('goes from photo to ground and back', () => {
+    const cam = cameraFrom(EXAMPLE_WALL, 2 / 3), g = onGround(cam, [0.4, 0.8])!, back = toPhoto(cam, [g[0], 0, g[1]])
+    expect(back[0]).toBeCloseTo(0.4); expect(back[1]).toBeCloseTo(0.8)
+    expect(toWorld(cam, [0.4, 0.8], g[1])[1]).toBeCloseTo(0)
+    expect(onGround(cam, [0.4, 0.1])).toBeNull()
+  })
+  it('finds the ground in the depth map', () => {
+    const r = rulerFrom(depth, cameraFrom(EXAMPLE_WALL, 2 / 3), EXAMPLE_WALL)!
+    expect(r.fit).toBeGreaterThan(0.9)
+  })
+  it('has the lawn facing up, never down into the earth', () => {
+    let down = 0, up = 0
+    for (let j = Math.floor(scene.h * 0.75); j < scene.h; j++) for (let i = 0; i < scene.w; i++) scene.N[(j * scene.w + i) * 3 + 1] > 0.5 ? up++ : down++
+    expect(down / (up + down)).toBeLessThan(0.01)
+  })
+  it('still builds a scene with no depth map', () => {
+    const s = buildScene(null, EXAMPLE_WALL, 2 / 3, H.map(h => masks[h.id]))!
+    expect(tally(s, kinds, new Set(), 800).some(t => t.caught > 0)).toBe(true)
+  })
+})
+
+describe('embers', () => {
+  const base = tally(scene, kinds, new Set(), 1500)
+  it('gives the same answer every time', () => { expect(tally(scene, kinds, new Set(), 1500)).toEqual(base) })
+  it('lands embers on every hazard', () => { for (const t of base) expect(t.caught).toBeGreaterThan(0) })
+  it('never lights something that has been fixed', () => {
+    const t = tally(scene, kinds, new Set([0, 3]), 1500)
+    expect(t[0]).toEqual({ caught: 0, lit: 0 }); expect(t[3]).toEqual({ caught: 0, lit: 0 }); expect(t[1].caught).toBeGreaterThan(0)
+  })
+  it('ranks the same way with other random numbers and winds', () => {
+    const order = (mph: number, n: number) => { const t = tally(scene, kinds, new Set(), n, mph); return kinds.map((_, i) => i).sort((a, b) => t[b].lit - t[a].lit)[0] }
+    expect(new Set([order(25, 2500), order(40, 3000), order(60, 3500)]).size).toBe(1)
+  })
+})
+
+describe('fire', () => {
+  const cellOf = (hazard: number) => { const c = scene.what.indexOf(hazard + 1); return [c % scene.w, Math.floor(c / scene.w)] as const }
+  it('grows inside the hazard and stays off everything else', () => {
+    const f = new Fire(scene, kinds, new Set([1, 2, 3, 4]))
+    f.id.forEach((v, c) => { if (v === 1 && c % 40 === 0) f.ignite(0, ((c % f.w) + 0.5) / f.w * scene.w | 0, (Math.floor(c / f.w) + 0.5) / f.h * scene.h | 0) })
+    const before = f.burning
+    for (let i = 0; i < 600; i++) f.step(1 / 30)
+    expect(before).toBeGreaterThan(2); expect(f.burning).toBeGreaterThan(before); expect(f.caught).toEqual([0])
+    f.heat.forEach((v, c) => { if (v > 0) expect(f.id[c]).toBe(1) })
+  })
+  it('ignores a hazard that has been fixed', () => { const f = new Fire(scene, kinds, new Set([0])), [i, j] = cellOf(0); for (let k = 0; k < 9; k++) f.ignite(0, i, j); expect(f.burning).toBe(0); expect(f.caught).toEqual([]) })
+})
+
+describe('the photo reader', () => {
+  const wall = { top_left: [100, 300], top_right: [800, 290], bottom_right: [800, 640], bottom_left: [100, 560], corner_left: false, corner_right: true }
+  it('reads a good answer', () => {
+    const r = parseReply(`<think>hm {}</think>\`\`\`json\n${JSON.stringify({ is_house: true, wall, items: [{ kind: 'mulch', box: [100, 560, 780, 690] }] })}\n\`\`\``)
+    expect(r.items).toEqual([{ kind: 'mulch', box: [0.1, 0.56, 0.78, 0.69] }]); expect(r.wall?.cornerRight).toBe(true)
+  })
+  it('drops made-up kinds, empty boxes and impossible walls', () => {
+    const r = parseReply(JSON.stringify({ is_house: true, wall: { ...wall, bottom_left: [900, 100] }, items: [{ kind: 'dragon', box: [0, 0, 500, 500] }, { kind: 'shrub', box: [500, 500, 500, 500] }, { kind: 'fence', box: [9000, 0, 1, 1] }, 'x'] }))
+    expect(r.items).toEqual([]); expect(r.wall).toBeNull()
+  })
+  it('refuses an answer that is not JSON', () => { expect(() => parseReply('I cannot help with that')).toThrow() })
+})

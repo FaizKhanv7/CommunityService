@@ -1,0 +1,195 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { tally } from '../shared/embers.ts'
+import type { P2 } from '../shared/geometry.ts'
+import { HAZARDS, KINDS, type Hazard, type Kind } from '../shared/hazards.ts'
+import { exampleSide, imageOf, newSide, outlineOf, sceneOf, secondOpinion, SIDES, study, type Side } from './house.ts'
+import { ReplayScreen } from './ReplayScreen.tsx'
+import { Stage } from './Stage.tsx'
+import { Story } from './Story.tsx'
+import { nameIt, outline } from './vision.ts'
+
+const WHOLE: [number, number, number, number] = [0, 0, 1, 1]
+type Screen = 'start' | 'marked' | 'fixes' | 'replay'
+const lower = (s: string) => s[0].toLowerCase() + s.slice(1)
+const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+
+export function App() {
+  const [screen, setScreen] = useState<Screen>('start')
+  const [example, setExample] = useState<Side | null>(null)
+  const [sides, setSides] = useState<Side[]>([]), [at, setAt] = useState(0)
+  const [reader, setReader] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [mode, setMode] = useState<'look' | 'adjust' | 'place'>('look')
+  const [draft, setDraft] = useState<{ hazard: Hazard; reading: boolean } | null>(null)
+  const [fixed, setFixed] = useState<Set<string>>(new Set())
+  const [removed, setRemoved] = useState<{ side: string; hazard: Hazard; index: number } | null>(null)
+  const [problem, setProblem] = useState('')
+  // People who ask for less motion get the still photo. So does any browser that can't draw the story.
+  const [still, setStill] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const about = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    exampleSide().then(setExample, () => setProblem('The example house could not be loaded. Reload the page to try again.'))
+    fetch('/api/health').then(r => r.json()).then(j => setReader(j.reader === true), () => {})
+  }, [])
+
+  const side = sides[at] ?? null
+  // Building a scene takes a moment, so only redo it when something it depends on changes.
+  const cache = useRef(new Map<string, { key: unknown[]; scene: ReturnType<typeof sceneOf> }>())
+  const sceneFor = (s: Side) => {
+    const key = [s.depth, s.wall, s.hazards.map(h => h.id).join(), s.masks], old = cache.current.get(s.id)
+    if (old && old.key.every((k, i) => k === key[i])) return old.scene
+    const scene = sceneOf(s)
+    cache.current.set(s.id, { key, scene })
+    return scene
+  }
+  const scene = side && sceneFor(side)
+  const change = (id: string, f: (s: Side) => Side) => setSides(all => all.map(s => s.id === id ? f(s) : s))
+  const go = (s: Screen) => { setScreen(s); setMode('look'); setDraft(null); window.scrollTo(0, 0) }
+
+  const openExample = () => { if (!example) return; setSides([example]); setAt(0); setSelected(null); setFixed(new Set()); setRemoved(null); go('marked') }
+
+  const addPhotos = async (files: FileList | null) => {
+    setProblem('')
+    const mine = sides.filter(s => s.id !== 'example'), free = SIDES.filter(n => !mine.some(s => s.name === n)), picked = [...(files ?? [])].slice(0, free.length)
+    if (!picked.length) return
+    const made: { side: Side; upload: string }[] = []
+    for (const [i, f] of picked.entries()) try { made.push(await newSide(f, free[i])) } catch { setProblem(`${f.name} could not be opened. Use a JPEG, PNG or WebP photo.`) }
+    if (!made.length) return
+    setSides([...mine, ...made.map(m => m.side)]); setAt(mine.length); setSelected(null); setRemoved(null); go('marked')
+    for (const m of made) await study(m.side, m.upload, reader, f => change(m.side.id, f))
+  }
+
+  const ranked = useMemo(() => {
+    if (screen !== 'fixes') return []
+    const all = sides.flatMap((s, i) => { const sc = sceneFor(s); if (!sc) return []; const t = tally(sc, s.hazards.map(h => h.kind)); return s.hazards.map((hazard, k) => ({ hazard, side: i, lit: t[k].lit })) }).sort((a, b) => b.lit - a.lit)
+    return all.map(r => ({ ...r, share: r.lit / Math.max(1, all[0].lit) }))
+  }, [screen, sides])
+  const current = ranked.find(r => r.hazard.id === selected) ?? ranked[0]
+
+  const place = async (p: P2) => {
+    if (!side || draft?.reading) return
+    const id = crypto.randomUUID(), rough: Hazard = { id, kind: 'shrub', box: [Math.max(0, p[0] - 0.05), Math.max(0, p[1] - 0.05), Math.min(1, p[0] + 0.05), Math.min(1, p[1] + 0.05)], pin: p, from: 'you', check: 'none' }
+    setDraft({ hazard: rough, reading: true })
+    try {
+      const image = await imageOf(side), found = await outline(image, side.id, null, p), scores = await nameIt(image, found.box)
+      const best = scores.find(s => s.kind !== 'none')
+      change(side.id, s => ({ ...s, masks: { ...s.masks, [id]: found.mask } }))
+      setDraft(d => d?.hazard.id === id ? { reading: false, hazard: { ...rough, box: found.box, kind: (best?.kind ?? 'shrub') as Kind } } : d)
+    } catch { setDraft(d => d?.hazard.id === id ? { hazard: rough, reading: false } : d) }
+  }
+  const keep = async () => {
+    if (!side || !draft) return
+    const h = draft.hazard
+    change(side.id, s => ({ ...s, note: null, hazards: [...s.hazards, h] }))
+    setSelected(h.id); setDraft(null); setMode('look')
+    if (!side.masks[h.id] || h.kind === 'needles' || h.kind === 'leaves') { const mask = await outlineOf(side, h); change(side.id, s => ({ ...s, masks: { ...s.masks, [h.id]: mask } })) }
+    const check = await secondOpinion(side, h)
+    change(side.id, s => ({ ...s, hazards: s.hazards.map(x => x.id === h.id ? { ...x, check } : x) }))
+  }
+  const remove = (h: Hazard) => { if (!side) return; setRemoved({ side: side.id, hazard: h, index: side.hazards.indexOf(h) }); change(side.id, s => ({ ...s, hazards: s.hazards.filter(x => x.id !== h.id) })); setSelected(null) }
+  const undo = () => { if (!removed) return; change(removed.side, s => ({ ...s, hazards: s.hazards.toSpliced(removed.index, 0, removed.hazard) })); setSelected(removed.hazard.id); setRemoved(null) }
+
+  const chosen = side?.hazards.find(h => h.id === selected) ?? null
+  const info = chosen && HAZARDS[chosen.kind]
+  const adjusting = side !== null && (mode === 'adjust' || (side.wallGuessed && side.busy === null))
+  const mine = sides.some(s => s.id !== 'example')
+  const picker = (label: string, cls: string) => (
+    <label className={cls}>{label}<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => { void addPhotos(e.target.files); e.target.value = '' }} /></label>
+  )
+
+  return (
+    <div className={`app ${screen} ${still ? 'still' : ''}`}>
+      <header>
+        <button className="name" onClick={() => go('start')}>First Five Feet</button>
+        <nav aria-label="Pages">
+          {screen === 'start' && <button className="link" onClick={() => about.current?.showModal()}>How it works</button>}
+          {screen === 'marked' && <>
+            {sides.map((s, i) => <button key={s.id} className={`tab ${i === at ? 'on' : ''}`} aria-pressed={i === at} onClick={() => { setAt(i); setSelected(null); setDraft(null); setMode('look') }}>{s.name}</button>)}
+            {(!mine || sides.length < 4) && picker(mine ? 'Add a side' : 'Use my photos', 'link file')}
+          </>}
+          {screen === 'fixes' && <button className="link" onClick={() => go('marked')}>Back to the photo</button>}
+          {screen === 'replay' && <button className="link" onClick={() => go('fixes')}>Back to the list</button>}
+        </nav>
+      </header>
+
+      {screen === 'start' && <main className="start">
+        <div className="lead">
+          <h1>Which part of your house catches first?</h1>
+          <div className="act">
+            <p>Wind carries embers far ahead of a wildfire. Photograph your home to see what they would light{still ? '.' : ', or scroll to watch it happen to this one.'}</p>
+            <div className="row">{picker('Add photos', 'btn file')}<button className="link" onClick={openExample} disabled={!example}>Use the example house</button></div>
+            <p className="small" role="status">{problem || (reader ? 'We send your photos to Groq to read them. We don\'t keep them.' : 'Photos stay on this device.')}</p>
+          </div>
+        </div>
+        {!example ? <div className="stage" /> : still || !sceneFor(example) ? <Stage side={example} scene={sceneFor(example)} only={[]} text focus={[0.1, 0.27, 0.9, 0.83]} zoom /> : (
+          <Story side={example} scene={sceneFor(example)!} onFail={() => setStill(true)}>
+            <h2>What would they find at your house?</h2>
+            <div className="row">{picker('Add photos', 'btn file')}<button className="link" onClick={openExample}>Use the example house</button><button className="link" onClick={() => about.current?.showModal()}>How it works</button></div>
+            <p>This is a simulation on a 3D model of a house. It ranks what to fix. It can't tell you whether a house would survive.</p>
+          </Story>
+        )}
+      </main>}
+
+      {screen === 'marked' && side && <main>
+        <Stage side={draft ? { ...side, hazards: [...side.hazards, draft.hazard] } : side} scene={scene} selected={draft?.hazard.id ?? selected} onSelect={mode === 'look' ? setSelected : undefined} onClear={mode === 'look' ? () => setSelected(null) : undefined}
+          focus={adjusting ? WHOLE : undefined} onPlace={mode === 'place' ? p => void place(p) : undefined} adjust={adjusting ? w => change(side.id, s => ({ ...s, wall: w })) : undefined} />
+        <section className="sheet" aria-live="polite">
+          {side.busy && !draft ? <>
+            <ol className="steplist" aria-label={side.busy}>{side.steps.map(s => <li key={s.name} className={s.state}><strong>{s.name}</strong><span>{s.note}</span></li>)}</ol>
+          </> : adjusting ? <>
+            <div className="say"><h2>Match the corners to one wall</h2></div>
+            <div><p>The pink line is measured from these four points. Pick a wall about eight feet tall, and put the lower two where it meets the ground.</p>
+              <div className="row ticks">{([['cornerLeft', 'House turns a corner on the left'], ['cornerRight', 'On the right']] as const).map(([k, l]) => <label key={k}><input type="checkbox" checked={side.wall[k]} onChange={e => change(side.id, s => ({ ...s, wall: { ...s.wall, [k]: e.target.checked } }))} />{l}</label>)}</div></div>
+            <div className="row end"><button className="btn" onClick={() => { change(side.id, s => ({ ...s, wallGuessed: false })); setMode('look') }}>Set the line</button></div>
+          </> : draft ? <>
+            <div className="say"><h2>What is this?</h2></div>
+            <label className="pick">{draft.reading ? 'Looking at that spot' : 'Our best guess, change it if it\'s wrong'}
+              <select value={draft.hazard.kind} disabled={draft.reading} onChange={e => setDraft({ ...draft, hazard: { ...draft.hazard, kind: e.target.value as Kind } })}>{KINDS.map(k => <option key={k} value={k}>{HAZARDS[k].flag}</option>)}</select></label>
+            <div className="row end"><button className="link" onClick={() => { setDraft(null); setMode('look') }}>Cancel</button><button className="btn" disabled={draft.reading} onClick={() => void keep()}>Add this flag</button></div>
+          </> : mode === 'place' ? <>
+            <div className="say"><h2>Click the thing that could burn</h2></div>
+            <p>Look for anything dry or wooden between the wall and the pink line.</p>
+            <div className="row end"><button className="link" onClick={() => setMode('look')}>Cancel</button></div>
+          </> : chosen && info ? <>
+            <div className="say"><h2>{info.title}</h2></div>
+            <div><p>{info.why} {info.fix}. {chosen.check === 'unsure' && <strong>Our second check wasn't sure about this one, so have a look yourself.</strong>}</p>
+              <div className="row"><button className="link" onClick={() => remove(chosen)}>Remove this flag</button><button className="link" onClick={() => { setMode('place'); setSelected(null) }}>Add another</button></div></div>
+            <div className="row end"><button className="btn" onClick={() => go('fixes')}>See what to fix first</button></div>
+          </> : <>
+            <div className="say"><h2>{side.hazards.length ? `${COUNT[side.hazards.length] ?? side.hazards.length} ${side.hazards.length === 1 ? 'thing' : 'things'} could catch here` : 'No flags yet'}</h2></div>
+            <div><p>{side.note ?? 'Pick a flag to see why it matters. The pink line is five feet from the wall.'}</p>
+              <div className="row"><button className="link" onClick={() => { setMode('place'); setSelected(null) }}>Add a flag</button><button className="link" onClick={() => setMode('adjust')}>Move the line</button>{removed?.side === side.id && <button className="link" onClick={undo}>Put back {lower(HAZARDS[removed.hazard.kind].flag)}</button>}</div></div>
+            <div className="row end"><button className="btn" disabled={!sides.some(s => s.hazards.length)} onClick={() => go('fixes')}>See what to fix first</button></div>
+          </>}
+        </section>
+      </main>}
+
+      {screen === 'fixes' && <main className="split">
+        <div className="list">
+          <h1>{ranked.length ? `Start with ${lower(HAZARDS[ranked[0].hazard.kind].noun)}` : 'Nothing to fix yet'}</h1>
+          <p>{ranked.length ? 'Longer lines started more fires in the simulation.' : 'Go back and add a flag first.'}</p>
+          <ol>{ranked.map(r => { const k = HAZARDS[r.hazard.kind]; return (
+            <li key={r.hazard.id}><button aria-pressed={current?.hazard.id === r.hazard.id} onClick={() => { setSelected(r.hazard.id); setAt(r.side) }}>
+              <span className="what"><strong>{k.fix}</strong><span>{sides.length > 1 ? `${sides[r.side].name}. ${k.how}` : k.how}</span></span><span className="time">{k.time}</span>
+              <span className="bar"><span style={{ width: `${Math.max(1.5, r.share * 100)}%` }} /></span></button></li>) })}</ol>
+          {ranked.length > 0 && <div className="row foot"><button className="btn" onClick={() => { setAt(current.side); go('replay') }}>Watch the embers</button><button className="link" onClick={() => print()}>Print the list</button></div>}
+        </div>
+        {current && <Stage key={sides[current.side].id} side={sides[current.side]} scene={sceneFor(sides[current.side])} only={[current.hazard.id]} selected={current.hazard.id} zoom focus={current.hazard.box} />}
+      </main>}
+
+      {screen === 'replay' && side && scene && <main><ReplayScreen key={side.id} side={side} scene={scene} fixed={fixed} onFixed={setFixed} /></main>}
+
+      <dialog ref={about} className="about" onClick={e => { if (e.target === about.current) about.current?.close() }}>
+        <h2>How it works</h2>
+        <p>Most homes lost to wildfire are lit by embers, not by the front of the fire. What sits in the first five feet around the walls decides a lot.</p>
+        <p>One vision model finds things that could burn. A second model, running in your browser, looks at each one without being told the answer. You can remove or add flags yourself.</p>
+        <p>From the corners of one wall we work out distances in feet, then blow {(20000).toLocaleString()} simulated embers at the house from five directions and count which things they light.</p>
+        <p><strong>This ranks what to fix first. It can't tell you whether your house would survive.</strong> How easily each material catches is our estimate. Distances assume flat ground and an eight-foot wall. For an inspection, ask your local fire department.</p>
+        <p>The example house is a 3D model we built in Blender.</p>
+        <p><a href="https://www.fire.ca.gov/dspace" target="_blank" rel="noreferrer">CAL FIRE on defensible space</a></p>
+        <button className="btn" onClick={() => about.current?.close()}>Close</button>
+      </dialog>
+    </div>
+  )
+}
