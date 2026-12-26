@@ -4,10 +4,10 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { GroqError, look } from './groq.ts'
+import { fromSquare, GroqError, look } from './groq.ts'
 
 const key = process.env.GROQ_API_KEY?.trim() ?? ''
-const Input = z.object({ image: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/) })
+const Input = z.object({ image: z.string().regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/), aspect: z.number().min(0.2).max(5) })
 
 const app = new Hono()
 app.get('/api/health', c => c.json({ reader: key !== '' }))
@@ -16,7 +16,7 @@ app.post('/api/look', bodyLimit({ maxSize: 6 * 1024 * 1024, onError: c => c.json
   const input = Input.safeParse(await c.req.json().catch(() => null))
   if (!input.success) return c.json({ message: 'Use a JPEG, PNG or WebP photo.' }, 400)
   try {
-    return c.json(await look(input.data.image, key, c.req.raw.signal))
+    return c.json(fromSquare(await look(input.data.image, key, c.req.raw.signal), input.data.aspect))
   } catch (e) {
     if (e instanceof GroqError) return c.json({ message: e.message, retryAfter: e.retryAfter }, e.status)
     console.error(e)

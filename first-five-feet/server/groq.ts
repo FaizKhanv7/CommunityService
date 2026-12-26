@@ -51,6 +51,17 @@ Draw each box tightly. Use one box per separate thing, at most 10 in total. Text
 
 const seen = new Map<string, Look>()
 
+/** Photos are sent padded to a square, because the model measures both directions against the longer side. This turns its answer back into positions on the photo itself. */
+export function fromSquare(l: Look, aspect: number): Look {
+  const kx = Math.max(1, aspect), ky = Math.max(1, 1 / aspect), at = ([x, y]: [number, number]): [number, number] => [Math.min(1, x * kx), Math.min(1, y * ky)]
+  return {
+    ...l,
+    wall: l.wall && { ...l.wall, topLeft: at(l.wall.topLeft), topRight: at(l.wall.topRight), bottomRight: at(l.wall.bottomRight), bottomLeft: at(l.wall.bottomLeft) },
+    // Anything drawn wholly on the padding is dropped.
+    items: l.items.map(i => ({ ...i, box: [...at([i.box[0], i.box[1]]), ...at([i.box[2], i.box[3]])] as [number, number, number, number] })).filter(i => i.box[2] - i.box[0] > 0.008 && i.box[3] - i.box[1] > 0.008),
+  }
+}
+
 /** Reads the model's reply. Anything malformed is dropped rather than guessed at. */
 export function parseReply(text: string): Look {
   const body = text.replace(/<think>[\s\S]*?<\/think>/g, '')

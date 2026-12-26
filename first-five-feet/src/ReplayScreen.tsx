@@ -49,8 +49,10 @@ export function ReplayScreen({ side, scene, fixed, onFixed }: Props) {
 
   const first = side.hazards[caught[0]], left = side.hazards.filter(h => !fixed.has(h.id)).length
   const title = first ? `${HAZARDS[first.kind].noun} caught first` : left === 0 && seconds > 8 ? 'Nothing has caught' : seconds > 25 ? 'Nothing yet' : 'Embers are landing'
-  const rest = caught.slice(1).map(i => HAZARDS[side.hazards[i].kind].noun.replace(/^The /, 'the '))
-  const toggle = (id: string) => { const n = new Set(fixed); if (!n.delete(id)) n.add(id); onFixed(n) }
+  // Three shrubs are one job, so they share a name and a tick box.
+  const rest = [...new Set(caught.map(i => side.hazards[i].kind))].slice(1).map(k => HAZARDS[k].noun.replace(/^The /, 'the '))
+  const jobs = [...new Set(side.hazards.map(h => h.kind))].map(kind => ({ kind, ids: side.hazards.filter(h => h.kind === kind).map(h => h.id) }))
+  const toggle = (ids: string[]) => { const n = new Set(fixed), undo = ids.every(id => n.has(id)); for (const id of ids) if (undo) n.delete(id); else n.add(id); onFixed(n) }
 
   return (
     <>
@@ -72,7 +74,7 @@ export function ReplayScreen({ side, scene, fixed, onFixed }: Props) {
         </div>
         <fieldset className="ticks">
           <legend className="hide">Fixes in place</legend>
-          {side.hazards.map(h => <label key={h.id}><input type="checkbox" checked={fixed.has(h.id)} onChange={() => toggle(h.id)} />{HAZARDS[h.kind].done}</label>)}
+          {jobs.map(j => <label key={j.kind}><input type="checkbox" checked={j.ids.every(id => fixed.has(id))} onChange={() => toggle(j.ids)} />{HAZARDS[j.kind].done}</label>)}
           <button className="link" onClick={() => onFixed(left === 0 ? new Set() : new Set(side.hazards.map(h => h.id)))}>{left === 0 ? 'Undo all fixes' : 'Fix everything'}</button>
         </fieldset>
         <WindControl wind={wind} onWind={setWind} onAgain={() => replay.current?.restart(off())} />

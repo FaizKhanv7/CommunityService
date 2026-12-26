@@ -62,10 +62,16 @@ export function App() {
 
   const ranked = useMemo(() => {
     if (screen !== 'fixes') return []
-    const all = sides.flatMap((s, i) => { const sc = sceneFor(s); if (!sc) return []; const t = tally(sc, s.hazards.map(h => h.kind)); return s.hazards.map((hazard, k) => ({ hazard, side: i, lit: t[k].lit })) }).sort((a, b) => b.lit - a.lit)
+    const all = sides.flatMap((s, i) => {
+      const sc = sceneFor(s)
+      if (!sc) return []
+      const t = tally(sc, s.hazards.map(h => h.kind)), each = s.hazards.map((hazard, k) => ({ hazard, lit: t[k].lit })).sort((a, b) => b.lit - a.lit)
+      // Three shrubs along one wall are one job, shown at the one that lit most.
+      return [...new Set(each.map(e => e.hazard.kind))].map(kind => { const same = each.filter(e => e.hazard.kind === kind); return { hazard: same[0].hazard, ids: same.map(e => e.hazard.id), side: i, lit: same.reduce((n, e) => n + e.lit, 0) } })
+    }).sort((a, b) => b.lit - a.lit)
     return all.map(r => ({ ...r, share: r.lit / Math.max(1, all[0].lit) }))
   }, [screen, sides])
-  const current = ranked.find(r => r.hazard.id === selected) ?? ranked[0]
+  const current = ranked.find(r => r.ids.includes(selected ?? '')) ?? ranked[0]
 
   const place = async (p: P2) => {
     if (!side || draft?.reading) return
@@ -175,7 +181,7 @@ export function App() {
               <span className="bar"><span style={{ width: `${Math.max(1.5, r.share * 100)}%` }} /></span></button></li>) })}</ol>
           {ranked.length > 0 && <div className="row foot"><button className="btn" onClick={() => { setAt(current.side); go('replay') }}>Watch the embers</button><button className="link" onClick={() => print()}>Print the list</button></div>}
         </div>
-        {current && <Stage key={sides[current.side].id} side={sides[current.side]} scene={sceneFor(sides[current.side])} only={[current.hazard.id]} selected={current.hazard.id} zoom focus={current.hazard.box} />}
+        {current && <Stage key={sides[current.side].id} side={sides[current.side]} scene={sceneFor(sides[current.side])} only={current.ids} selected={current.hazard.id} zoom focus={current.hazard.box} />}
       </main>}
 
       {screen === 'replay' && side && scene && <main><ReplayScreen key={side.id} side={side} scene={scene} fixed={fixed} onFixed={setFixed} /></main>}

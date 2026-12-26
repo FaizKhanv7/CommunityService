@@ -55,9 +55,13 @@ export async function newSide(file: File, name: string): Promise<{ side: Side; u
   const { canvas, image } = await shrink(file, 1600)
   const blob = await new Promise<Blob>((done, fail) => canvas.toBlob(b => b ? done(b) : fail(new Error('This photo could not be read.')), 'image/jpeg', 0.9))
   const small = await shrink(blob, 1280)
+  // The photo reader gets a square, so it can't mix up the two directions. The server undoes this.
+  const square = document.createElement('canvas'), g = square.getContext('2d')!
+  square.width = square.height = Math.max(small.canvas.width, small.canvas.height)
+  g.fillStyle = '#808080'; g.fillRect(0, 0, square.width, square.height); g.drawImage(small.canvas, 0, 0)
   return {
     side: { id: crypto.randomUUID(), name, src: URL.createObjectURL(blob), aspect: image.height / image.width, image: small.image, wall: GUESS, wallGuessed: true, hazards: [], masks: {}, depth: null, busy: 'Measuring the photo', note: null, steps: STEPS.map(name => ({ name, note: '', state: 'waiting' })) },
-    upload: small.canvas.toDataURL('image/jpeg', 0.85),
+    upload: square.toDataURL('image/jpeg', 0.85),
   }
 }
 
@@ -92,7 +96,7 @@ export async function study(start: Side, upload: string, reader: boolean, report
     if (!reader) return 'Photo reading is off, so place the flags yourself.'
     for (let attempt = 0; ; attempt++) {
       try {
-        const r = await fetch('/api/look', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: upload }) }), j = await r.json()
+        const r = await fetch('/api/look', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: upload, aspect: side.aspect }) }), j = await r.json()
         if (r.ok) return j as Found
         // The free tier reads two or three photos a minute, so wait for the next slot.
         if (r.status !== 429 || attempt >= 3 || j.retryAfter > 90) return `${j.message} Place the flags yourself, or try the photo again later.`
@@ -112,7 +116,7 @@ export async function study(start: Side, upload: string, reader: boolean, report
   const found = await looking
   if (typeof found === 'string') { say(s => ({ ...s, note: found })); if (reader) step(0, 'off', 'No answer from Groq') }
   else {
-    const hazards: Hazard[] = found.items.map((i, n) => ({ id: `${side.id}-${n}`, kind: i.kind, box: i.box, pin: [(i.box[0] + i.box[2]) / 2, i.box[1] + (i.box[3] - i.box[1]) * 0.35], from: 'groq', check: 'waiting' }))
+    const hazards: Hazard[] = found.items.map((i, n) => ({ id: `${side.id}-${n}`, kind: i.kind, box: i.box, pin: [(i.box[0] + i.box[2]) / 2, i.box[1] + (i.box[3] - i.box[1]) * (i.kind === 'mulch' || i.kind === 'leaves' ? 0.75 : 0.35)], from: 'groq', check: 'waiting' }))
     say(s => ({ ...s, hazards, wall: found.wall ?? s.wall, wallGuessed: !found.wall, note: !found.isHouse ? "This doesn't look like the outside of a house." : hazards.length ? null : 'No hazards found in this photo. Add a flag if you can see one.' }))
   }
   if (typeof found !== 'string') step(0, 'done', `${side.hazards.length} found in ${took(began)}`)
@@ -134,8 +138,8 @@ export async function study(start: Side, upload: string, reader: boolean, report
   const scene = side.hazards.length && !side.wallGuessed ? sceneOf(side) : null
   if (scene) {
     step(4, 'now', '20,000 embers'); await new Promise(r => setTimeout(r, 60))
-    const lit = tally(scene, side.hazards.map(h => h.kind)).map(t => t.lit), top = side.hazards[lit.indexOf(Math.max(...lit))]
-    step(4, 'done', `${HAZARDS[top.kind].noun} lit most often`)
+    const kinds = side.hazards.map(h => h.kind), t = tally(scene, kinds), sum = (k: Kind) => t.reduce((n, x, i) => n + (kinds[i] === k ? x.lit : 0), 0), top = [...kinds].sort((a, b) => sum(b) - sum(a))[0]
+    step(4, 'done', `${HAZARDS[top].noun} lit most often`)
     // Leave the finished list up long enough to read.
     await new Promise(r => setTimeout(r, 2200))
   } else step(4, 'off', 'Runs when you see the fixes')

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { parseReply } from '../server/groq.ts'
+import { fromSquare, parseReply } from '../server/groq.ts'
 import { tally } from '../shared/embers.ts'
 import { EXAMPLE_HAZARDS as H, EXAMPLE_WALL, unpackDepth, unpackMasks } from '../shared/example.ts'
 import { Fire } from '../shared/fire.ts'
@@ -87,6 +87,13 @@ describe('the photo reader', () => {
   it('drops made-up kinds, empty boxes and impossible walls', () => {
     const r = parseReply(JSON.stringify({ is_house: true, wall: { ...wall, bottom_left: [900, 100] }, items: [{ kind: 'dragon', box: [0, 0, 500, 500] }, { kind: 'shrub', box: [500, 500, 500, 500] }, { kind: 'fence', box: [9000, 0, 1, 1] }, 'x'] }))
     expect(r.items).toEqual([]); expect(r.wall).toBeNull()
+  })
+  it('turns positions on the padded square back into positions on the photo', () => {
+    const r = parseReply(JSON.stringify({ is_house: true, wall, items: [{ kind: 'mulch', box: [100, 400, 800, 460] }, { kind: 'shrub', box: [100, 700, 300, 900] }] }))
+    const wide = fromSquare(r, 2 / 3), tall = fromSquare(r, 4 / 3)
+    expect(wide.items).toHaveLength(1); [0.1, 0.6, 0.8, 0.69].forEach((v, i) => expect(wide.items[0].box[i]).toBeCloseTo(v))
+    expect(tall.items).toHaveLength(2); [0.1333, 0.4, 1, 0.46].forEach((v, i) => expect(tall.items[0].box[i]).toBeCloseTo(v, 3))
+    expect(wide.wall!.bottomLeft[1]).toBeCloseTo(Math.min(1, r.wall!.bottomLeft[1] * 1.5))
   })
   it('refuses an answer that is not JSON', () => { expect(() => parseReply('I cannot help with that')).toThrow() })
 })
