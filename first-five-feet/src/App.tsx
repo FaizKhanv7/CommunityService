@@ -192,8 +192,8 @@ export function App() {
         <p>One vision model finds things that could burn. A second model, running in your browser, looks at each one without being told the answer. You can remove or add flags yourself.</p>
         <p>From the corners of one wall we work out distances in feet, then blow {(20000).toLocaleString()} simulated embers at the house from five directions and count which things they light.</p>
         <p><strong>This ranks what to fix first. It can't tell you whether your house would survive.</strong> How easily each material catches is our estimate. Distances assume flat ground and an eight-foot wall. For an inspection, ask your local fire department.</p>
-        <p>The example house is a 3D model we built in Blender.</p>
-        <p><a href="https://www.fire.ca.gov/dspace" target="_blank" rel="noreferrer">CAL FIRE on defensible space</a></p>
+        <p><strong>Models &amp; libraries:</strong> Groq (Qwen 3.8 27B), CLIP ViT-B/32, SlimSAM, Depth Anything V2, three.js, Draco, and Open-Meteo live wind. The example house is a 3D model we built in Blender.</p>
+        <p><a href="https://gatrees.org/fire-prevention-suppression/firewise-usa/" target="_blank" rel="noreferrer">Georgia Forestry Commission: Firewise</a> · <a href="https://www.fire.ca.gov/dspace" target="_blank" rel="noreferrer">CAL FIRE on defensible space</a></p>
         <button className="btn" onClick={() => about.current?.close()}>Close</button>
       </dialog>
     </div>

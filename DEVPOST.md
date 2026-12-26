@@ -1,99 +1,86 @@
-# Devpost Submission Kit — Threshold · Forsyth County
+# Devpost Submission Kit — First Five Feet
 
-Copy-paste ready for **GenHacks Open** (due Dec 26, 2026 at 5:00 PM) and **ForgeHacks December 2026** (due Dec 27, 2026 at 12:00 PM ET).
+Copy-paste ready for **GenHacks Open** (due Dec 26, 2026 at 5:00 PM EST) and **ForgeHacks December 2026** (due Dec 27, 2026 at 12:00 PM ET).
+
+**Team:** Abishek Mohan, Faiz Khan, Sarthak Bagal
 
 ---
 
 ## Project Title
-**Threshold · Forsyth County**
+**First Five Feet**
 
 ## Short Tagline (under 140 chars)
-Verified AI + 3D emergency training simulator built for Forsyth County, GA CERT volunteers, dispatchers, and community preparedness.
+Photograph your home to see what wildfire embers would light first — multi-model AI + 3D simulation of 20,000 blowing embers.
 
 ## Recommended Tracks
-- **GenHacks Open:** `Open` (or `AI, Agentic Systems, Cybersecurity, and Dev Tools`)
+- **GenHacks Open:** `Healthcare & Environmental` or `Open`
 - **ForgeHacks Dec 2026:** `AI for Social Good`
 
 ---
 
 ## Inspiration
-Community volunteers, CERT teams, and small/local departments in **Forsyth County / Cumming, Georgia** don't have access to expensive VR emergency training simulators. Yet when a fire breaks out during a Saturday community food drive or a neighbor smells gas, the first few minutes of decision-making — *go in, hold for fire, contain, or ask the caller more* — save lives.
+Most homes lost to wildfire aren't destroyed by the main wall of flames — they're ignited by wind-blown **embers** landing on dry leaves, mulch, firewood, or shrubs in the **first five feet** around the house. Homeowners and communities (including wooded neighborhoods across Forsyth County / Cumming, Georgia and the Southeast) hear *"clear your defensible space,"* but rarely see what that actually means for *their* specific walls.
 
-At the same time, raw LLM wrappers are dangerous in safety-critical settings because models hallucinate rooms, hazards, and quotes. We built **Threshold · Forsyth County** to bridge real local community preparedness with a **verified, anti-hallucination AI pipeline**.
+We built **First Five Feet** so anyone can snap a phone photo of their home, see which items inside five feet would catch first, and watch a live 3D before-and-after replay of 20,000 simulated embers.
 
 ---
 
 ## What It Does
-1. **Interactive Forsyth County Staging Map** (Leaflet + OpenStreetMap):
-   - Displays **real public Forsyth County emergency & civic hubs** (Fire Dept HQ, Sheriff's Office HQ, CERT / North Precinct, Northside Hospital Forsyth, Cumming City Hall, Central Park Rec Center, Fowler Park) with public addresses and non-emergency lines.
-   - Maps **fictional training drill zones** across Cumming & Forsyth County with straight-line distance to the closest hubs. Clicking **Load drill in 3D** jumps straight into the building simulator.
-   - **Privacy & safety by design:** Zero real private residences are mapped or looked up, so the tool cannot be misused to case real homes.
-2. **Real-Time 3D Building & Hazard Routing** (React Three Fiber / Three.js):
-   - Renders multi-storey fictional buildings, active hazards (fire, smoke, gas, electrical, collapse), people inside, and locked/blocked doors.
-   - Computes weighted optimal entry and exit routes from every door and window — plus a first-person **Walk the route** mode with smoke visibility loss.
-3. **Practice vs. Plan Mode + Live Caller Updates**:
-   - Trainees read the 911 transcript, inspect the 3D model, choose an action and entry door, and get an immediate debrief (`Exact match`, `Right call`, or `Compare reasoning`).
-   - Pressing **Caller has an update** streams new facts into the call and re-routes the plan live.
-   - Includes a community-service scenario: **Food drive kitchen fire, seniors in reading room**.
-4. **Verified Dual-Model AI Pipeline (Not a Thin Wrapper)**:
-   - **Speech-to-text:** Speak a custom 911 call directly into the mic using **Groq `whisper-large-v3-turbo`**.
-   - **Structured call parsing & briefing:** **Groq `openai/gpt-oss-120b`** (with Anthropic Claude fallback) parses messy calls into structured facts and writes concise radio briefings.
-   - **Quote Guard (anti-hallucination layer):** Every AI-extracted fact must match an exact caller quote in the transcript, and every briefing line must cite real fact IDs or the floor plan. Ungrounded claims are **automatically dropped and counted** in the live **Verified / Rejected** strip.
-   - **Deterministic safety core:** Four fixed viewpoints + graph routing always own the final decision and routes. If the AI is offline or fails, built-in keyword rules take over seamlessly.
-5. **Spoken Radio Briefing**:
-   - One-click **Read briefing aloud** uses the browser's Web Speech API (`speechSynthesis`) so teams can hear radio-style callouts immediately.
-6. **Built-in Judge Guide & Demo Script**:
-   - Click **Guide & demo** in the top header for the architecture diagram, interactive 2-minute presenter script, and Forsyth County non-emergency contacts.
+1. **Scroll Story Introduction:** Immediately demonstrates how wind carries embers into the five-foot zone around a 3D Blender house.
+2. **Multi-Model Hazard Detection (Zero Blind Trust):**
+   - **Find:** Qwen 3.8 27B via **Groq** scans the photo and proposes flammable items within the five-foot zone with bounding boxes.
+   - **Independent Second Opinion:** **CLIP ViT-B/32**, running privately inside the browser, checks each box *without being told the first answer* and flags disagreements.
+   - **Exact Outlines:** **SlimSAM** (in-browser) traces the real shape of each hazard.
+3. **Photo-to-3D & Real-World Measurement:**
+   - **Depth Anything V2** (in-browser) estimates depth from a single photo, and four wall corners calibrate real distances in **feet**.
+   - Also includes a custom **3D Blender house model** (`house.glb`) so anyone can test immediately without uploading a photo.
+4. **20,000-Ember Physics Simulation & Ranked Fix List:**
+   - Simulates **20,000 embers** from five wind directions, bouncing or sticking based on material properties.
+   - Ranks the exact fixes to tackle first purely from the simulation (never from an LLM).
+5. **Interactive 3D Before/After Replay + Live Local Wind:**
+   - Drag around the 3D house, tick off fixes (like moving firewood or clearing shrubs), and watch embers land again in real time.
+   - Click **`Use today's wind`** → **`Try Cumming, GA`** (or type any town) to pull live local wind gusts and direction via **Open-Meteo**.
 
 ---
 
-## How We Built It
-- **Frontend:** React 19, Vite, TypeScript, Three.js, `@react-three/fiber`, `@react-three/drei`, Leaflet + OpenStreetMap tiles, `@fontsource/barlow`, Web Speech API (`speechSynthesis`), `MediaRecorder`
-- **Backend:** Hono, `@hono/node-server`, Zod, `tsx` (streaming NDJSON stage updates)
-- **Testing:** Vitest (`27` automated tests verifying floor plan geometry, quote grounding, route blocking, community scenarios, and hallucination rejection)
-- **AI Providers:**
-  - **Groq API:** `openai/gpt-oss-120b` (structured JSON call parsing & briefings) + `whisper-large-v3-turbo` (voice 911 transcription)
-  - **Anthropic SDK:** Optional Claude support (`@anthropic-ai/sdk`) for call parsing and floor-plan image tracing
-
----
-
-## Challenges We Ran Into
-- **Preventing AI hallucinations in emergency routing:** We solved this by separating AI *language extraction* from deterministic *graph routing and rule decisions*, adding exact substring verification (`verifyFacts` & `groundedLine`) and a live UI counter showing dropped AI statements.
-- **Balancing local realism with safety:** To serve Forsyth County / Cumming, GA authentically without exposing private homes, we mapped only **public civic/emergency landmarks** on OpenStreetMap and kept every drill floor plan fictional.
-- **Dual-path reliability:** When we tested our new community food-drive scenario, Groq caught "six seniors with walkers" immediately while the offline regex parser missed "seniors" and "volunteer." We expanded the fallback rules and locked it down with a regression test.
+## How We Built It (Required Disclosures)
+- **3D & Frontend:** React 19, TypeScript, Vite, Three.js (MIT), Google Draco decoder (Apache 2.0), Archivo font
+- **Blender Example Model:** `blender/house.py` generates `house.glb`, depth map, hazard masks, and rendered preview
+- **AI / Vision Models:**
+  - **Groq API:** `Qwen 3.8 27B` for photo hazard detection (photo is kept only in memory, never saved; malformed outputs dropped)
+  - **In-Browser Transformers (Web Worker):** `CLIP ViT-B/32` (MIT) independent second opinion, `SlimSAM` (Apache 2.0) segmentation outlines, `Depth Anything V2 Small` (Apache 2.0) monocular depth
+- **Live Weather:** Open-Meteo geocoding & wind forecast API (only town name sent)
+- **Backend & Tests:** Hono, Zod, Node.js, Vitest (`18/18` passing tests)
+- **Safety / Disclaimers:** Ranks what to fix first; does *not* certify whether a house would survive a wildfire. Includes links to **Georgia Forestry Commission: Firewise USA** and **CAL FIRE** defensible space guidance.
 
 ---
 
 ## 2-Minute Demo Video Script
-> Tip: Record at 1280×720 or 1920×1080. Keep the browser zoomed to 100%, close unused tabs, and keep **AI on · Groq** visible in the top bar.
+> Open **http://localhost:5174** (full screen, 100% zoom). Read slowly and calmly!
 
-1. **0:00–0:20 — Hook (Forsyth County Community Need)**
-   - Open `http://localhost:5173`. Show **Threshold · Forsyth County** and mention **Guide & demo**.
-   - *"Volunteer CERT teams and community centers in Forsyth County can't afford expensive VR simulators. Threshold lets anyone train on 911 triage, local staging, and 3D routing right in the browser."*
-2. **0:20–0:50 — Interactive Forsyth County Map**
-   - Click **Forsyth map**. Point at real public hubs (Fire HQ, Sheriff HQ, CERT North Precinct, Northside Hospital Forsyth) and dashed distance lines.
-   - Click the **Food drive kitchen fire drill** marker → click **Load drill in 3D**.
-   - *"Public hubs are real for local context, while every drill building is fictional so no real private homes are exposed."*
-3. **0:50–1:25 — Community Service Drill + 3D Walk + Radio Briefing**
-   - Choose a decision & door in Practice mode → click **Compare with the plan** (show the `Exact match` / `Right call` badge).
-   - Click **Walk the route** to move through the 3D community center in smoke.
-   - Exit walk mode → click **Caller has an update** → watch the blocked delivery door reroute live.
-   - Open **Briefing** tab → click **Read briefing aloud**.
-4. **1:25–1:55 — Live Voice AI + Anti-Hallucination Proof**
-   - Switch incident to **Your own call**.
-   - Click **Speak call** and say: *"There is smoke in the garage, my dad is stuck in the living room, and the front door is locked."* (Or click **Load sample call** as a backup.)
-   - Click **Build the plan** → point at the green **`Verified · N quote-checked / 0 rejected`** strip.
-   - *"Groq Whisper transcribes the voice call, Groq gpt-oss-120b extracts quotes, and our verifier throws out any claim not verbatim in the call—deterministic rules always own the decision."*
-5. **1:55–2:00 — Close**
-   - Show the **Guide & demo** modal briefly for 2 seconds and wrap up: *"Built for Forsyth County, ready for any community. Thank you!"*
+1. **0:00 – 0:25 | Opening Scroll Story**
+   - *"Most homes lost to wildfire are lit by blowing embers landing in the first five feet around the walls. First Five Feet lets you photograph your home and see what would catch first."*
+   - Slowly scroll down the opening ember story to the bottom, then click **`Use the example house`**.
+2. **0:25 – 0:55 | Hazards & 5-Foot Line**
+   - Show the pink five-foot line and click 1–2 flags on the house so judges see why each item matters.
+   - *"This example is a real 3D Blender model. For your own photo, Groq Qwen 3.8 27B finds hazards, CLIP in the browser gives an independent second opinion, SlimSAM outlines the shapes, and Depth Anything V2 turns the photo into 3D."*
+3. **0:55 – 1:15 | Ranked Fix List**
+   - Click **`See what to fix first`**. Click through 2–3 ranked fixes.
+   - *"The ranking comes strictly from simulating 20,000 embers from five wind directions — never from a language model."*
+4. **1:15 – 1:50 | 3D Ember Replay & Live Local Wind**
+   - Click **`Watch the embers`**. Drag around the 3D house while embers land.
+   - Tick off **1–2 fixes** (or **`Fix everything`**) so judges literally watch the fire disappear!
+   - Click **`Use today's wind`** → **`Try Cumming, GA`** to show live local wind gusts powering the simulation.
+5. **1:50 – 2:00 | Wrap**
+   - Open **`How it works`** for 2 seconds to show the honest safety disclaimer & Firewise / CAL FIRE links.
+   - *"Simple to use, privacy-first, built for community preparedness. Thank you!"*
 
 ---
 
-## GenHacks Disclosure Checklist
-- [x] Open-source libraries listed in README & Devpost (`React`, `Vite`, `Three.js`, `Leaflet`, `OpenStreetMap`, `Hono`, `Zod`, `Vitest`)
-- [x] AI tools/APIs listed (`Groq openai/gpt-oss-120b`, `Groq whisper-large-v3-turbo`, optional `Anthropic SDK`)
-- [x] **No API keys committed** (`.env` is gitignored — verify with `git status` before pushing!)
-- [ ] **Demo video uploaded** (YouTube/Loom public or unlisted)
-- [ ] **Public GitHub repo link** updated with latest push
-- [ ] **Submitted on GenHacks Devpost before 5:00 PM EST today (Dec 26)**
-- [ ] **Submitted on ForgeHacks Devpost before 12:00 PM EST tomorrow (Dec 27)** — document specifically what was added during the Dec 20–27 hackathon window.
+## Submission Checklist
+- [x] `first-five-feet/` runs cleanly at `http://localhost:5174` with Groq photo reader enabled
+- [x] Zero API keys committed (`.env` files are gitignored)
+- [x] All libraries, APIs, and AI models explicitly disclosed
+- [ ] Record 2-minute demo video and upload (YouTube/Loom)
+- [ ] Submit to **GenHacks** before **5:00 PM EST today (Dec 26)**
+- [ ] Submit to **ForgeHacks** before **12:00 PM EST tomorrow (Dec 27)**
