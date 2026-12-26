@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import type { Wind } from '../shared/embers.ts'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { tally, type Wind } from '../shared/embers.ts'
 import { HAZARDS } from '../shared/hazards.ts'
 import type { Fire } from '../shared/fire.ts'
 import type { Scene } from '../shared/scene.ts'
@@ -48,6 +48,11 @@ export function ReplayScreen({ side, scene, fixed, onFixed }: Props) {
   }, [])
 
   const first = side.hazards[caught[0]], left = side.hazards.filter(h => !fixed.has(h.id)).length
+  const kindsKey = side.hazards.map(h => h.kind).join(',')
+  const baseline = useMemo(() => tally(scene, side.hazards.map(h => h.kind), new Set(), 1500), [scene, kindsKey])
+  const totalLit = baseline.reduce((sum, t) => sum + t.lit, 0)
+  const remainingLit = side.hazards.reduce((sum, h, i) => sum + (fixed.has(h.id) ? 0 : baseline[i]?.lit ?? 0), 0)
+  const cutPct = totalLit > 0 ? Math.round(((totalLit - remainingLit) / totalLit) * 100) : left === 0 ? 100 : 0
   const title = first ? `${HAZARDS[first.kind].noun} caught first` : left === 0 && seconds > 8 ? 'Nothing has caught' : seconds > 25 ? 'Nothing yet' : 'Embers are landing'
   // Three shrubs are one job, so they share a name and a tick box.
   const rest = [...new Set(caught.map(i => side.hazards[i].kind))].slice(1).map(k => HAZARDS[k].noun.replace(/^The /, 'the '))
@@ -71,6 +76,15 @@ export function ReplayScreen({ side, scene, fixed, onFixed }: Props) {
         <div className="say" aria-live="polite">
           <h2>{title}</h2>
           <p>{rest.length > 0 ? `Then ${rest.length > 1 ? `${rest.slice(0, -1).join(', ')} and ${rest.at(-1)}` : rest[0]}.` : first ? 'It can spread from here.' : left === 0 ? 'Every fix is in place.' : 'Tick a fix to see what changes.'}</p>
+          {totalLit > 0 && (
+            <div className="risk-drop" aria-label={`Risk reduced by ${cutPct}%`}>
+              <div className="risk-meta">
+                <span>{cutPct > 0 ? `${cutPct}% fewer ignitions` : 'Baseline risk'}</span>
+                <span>{left} of {side.hazards.length} left</span>
+              </div>
+              <div className="risk-track"><div className="risk-fill" style={{ width: `${Math.max(0, 100 - cutPct)}%` }} /></div>
+            </div>
+          )}
         </div>
         <fieldset className="ticks">
           <legend className="hide">Fixes in place</legend>
