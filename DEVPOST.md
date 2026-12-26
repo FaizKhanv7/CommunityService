@@ -37,8 +37,9 @@ We built **First Five Feet** so anyone can snap a phone photo of their home, see
 4. **20,000-Ember Physics Simulation & Ranked Fix List:**
    - Simulates **20,000 embers** from five wind directions, bouncing or sticking based on material properties.
    - Ranks the exact fixes to tackle first purely from the simulation (never from an LLM).
-5. **Interactive 3D Before/After Replay + Live Local Wind:**
-   - Drag around the 3D house, tick off fixes (like moving firewood or clearing shrubs), and watch embers land again in real time.
+5. **Interactive 3D Before/After Replay, Quantified Risk Drop & Shareable Plan:**
+   - Drag around the 3D house, tick off fixes (like moving firewood or clearing shrubs), and watch embers land again in real time alongside a live **simulated ignition-reduction meter** (computed directly from the physics tally, e.g. *0% → 64% → 100% fewer ignitions*).
+   - Click **`Copy action plan`** to copy a clean homeowner checklist (ranked fixes, % of simulated ignitions, time estimates, and Georgia Firewise / CAL FIRE links) ready to text or share with neighbors and HOAs.
    - Click **`Use today's wind`** → **`Try Cumming, GA`** (or type any town) to pull live local wind gusts and direction via **Open-Meteo**.
 
 ---

@@ -25,6 +25,7 @@ export function App() {
   const [fixed, setFixed] = useState<Set<string>>(new Set())
   const [removed, setRemoved] = useState<{ side: string; hazard: Hazard; index: number } | null>(null)
   const [problem, setProblem] = useState('')
+  const [copied, setCopied] = useState(false)
   // People who ask for less motion get the still photo. So does any browser that can't draw the story.
   const [still, setStill] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
   const about = useRef<HTMLDialogElement>(null), how = useRef<HTMLElement>(null)
@@ -107,6 +108,28 @@ export function App() {
   const remove = (h: Hazard) => { if (!side) return; setRemoved({ side: side.id, hazard: h, index: side.hazards.indexOf(h) }); change(side.id, s => ({ ...s, hazards: s.hazards.filter(x => x.id !== h.id) })); setSelected(null) }
   const undo = () => { if (!removed) return; change(removed.side, s => ({ ...s, hazards: s.hazards.toSpliced(removed.index, 0, removed.hazard) })); setSelected(removed.hazard.id); setRemoved(null) }
 
+  const copyPlan = async () => {
+    const total = ranked.reduce((n, r) => n + r.lit, 0)
+    const lines = [
+      'First Five Feet — Home Wildfire Action Plan',
+      '(Ranked by 20,000 simulated embers, highest ignition risk first)',
+      '',
+      ...ranked.map((r, i) => {
+        const k = HAZARDS[r.hazard.kind]
+        const pct = total > 0 ? Math.round((r.lit / total) * 100) : 0
+        const where = sides.length > 1 ? ` [${sides[r.side].name}]` : ''
+        return `${i + 1}. ${k.fix}${where} — ${pct}% of simulated ignitions (${k.time})\n   ${k.how}`
+      }),
+      '',
+      'Learn more (Georgia Firewise): https://gatrees.org/fire-prevention-suppression/firewise-usa/',
+      'CAL FIRE Defensible Space: https://www.fire.ca.gov/dspace',
+      'Note: Simulation ranks what to fix first — not an official fire inspection.',
+    ]
+    await navigator.clipboard?.writeText(lines.join('\n')).catch(() => {})
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
   const chosen = side?.hazards.find(h => h.id === selected) ?? null
   const info = chosen && HAZARDS[chosen.kind]
   const adjusting = side !== null && (mode === 'adjust' || (side.wallGuessed && side.busy === null))
@@ -187,7 +210,7 @@ export function App() {
             <li key={r.hazard.id}><button aria-pressed={current?.hazard.id === r.hazard.id} onClick={() => { setSelected(r.hazard.id); setAt(r.side) }}>
               <span className="what"><strong>{k.fix}</strong><span>{sides.length > 1 ? `${sides[r.side].name}. ${k.how}` : k.how}</span></span><span className="time">{k.time}</span>
               <span className="bar"><span style={{ width: `${Math.max(1.5, r.share * 100)}%` }} /></span></button></li>) })}</ol>
-          {ranked.length > 0 && <div className="row foot"><button className="btn" onClick={() => { setAt(current.side); go('replay') }}>Watch the embers</button><button className="link" onClick={() => print()}>Print the list</button></div>}
+          {ranked.length > 0 && <div className="row foot"><button className="btn" onClick={() => { setAt(current.side); go('replay') }}>Watch the embers</button><button className="link" onClick={() => void copyPlan()}>{copied ? 'Copied plan!' : 'Copy action plan'}</button><button className="link" onClick={() => print()}>Print</button></div>}
         </div>
         {current && <Stage key={sides[current.side].id} side={sides[current.side]} scene={sceneFor(sides[current.side])} only={current.ids} selected={current.hazard.id} zoom focus={current.hazard.box} />}
       </main>}
