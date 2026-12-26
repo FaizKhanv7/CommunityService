@@ -6,6 +6,8 @@ import { SCENARIOS } from '../shared/scenarios.ts'
 import type { Analysis, Building, DecisionCode, Line, StageId } from '../shared/types.ts'
 import { analyzeCall, health } from './api.ts'
 import { CallPanel, type Stage } from './CallPanel.tsx'
+import { CountyMap } from './CountyMap.tsx'
+import { GuideModal } from './GuideModal.tsx'
 import { floorsOf, roomAt, along, routeLength } from './geometry.ts'
 import { PlanPanel, type Guess } from './PlanPanel.tsx'
 import { Scene } from './Scene.tsx'
@@ -22,7 +24,7 @@ export function App() {
   const [customLines, setCustomLines] = useState<Line[]>([])
   const [practice, setPractice] = useState(true)
   const [guess, setGuess] = useState<Guess | null>(null)
-  const [ai, setAi] = useState<{ ready: boolean; on: boolean }>({ ready: false, on: false })
+  const [ai, setAi] = useState<{ ready: boolean; on: boolean; provider: string | null; transcribe: boolean }>({ ready: false, on: false, provider: null, transcribe: false })
 
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
   const [seen, setSeen] = useState<Set<string>>(new Set())
@@ -35,16 +37,18 @@ export function App() {
   const [wayOut, setWayOut] = useState(false)
   const [focusLine, setFocusLine] = useState<number | null>(null)
   const [floor, setFloor] = useState<'all' | number>('all')
-  const [showReports, setShowReports] = useState(true)
+  const showReports = true
   const [walk, setWalk] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [stageView, setStageView] = useState<'3d' | 'map'>('3d')
+  const [guideOpen, setGuideOpen] = useState(false)
 
   const scenario = SCENARIOS.find(s => s.id === scenarioId) ?? null
   const building = scenario ? BUILDINGS.find(b => b.id === scenario.buildingId)! : custom.building
   const lines = useMemo(() => (scenario ? scenario.updates.slice(0, heard).flat() : customLines), [scenario, heard, customLines])
   const lastIds = useRef<{ key: string; ids: Set<string> }>({ key: '', ids: new Set() })
 
-  useEffect(() => { health().then(h => setAi({ ready: h.ai, on: h.ai }), () => {}) }, [attempt])
+  useEffect(() => { health().then(h => setAi({ ready: h.ai, on: h.ai, provider: h.provider ?? null, transcribe: !!h.transcribe }), () => {}) }, [attempt])
 
   // Re-read the whole call whenever it grows. A newer run cancels the older one.
   useEffect(() => {
@@ -104,19 +108,29 @@ export function App() {
   const room = here ? roomAt(building, here.x, here.y, Math.round(here.floor)) : null
   const roomReports = room && view ? view.facts.filter(f => f.roomId === room.id && !['locked', 'blocked', 'unlocked'].includes(f.kind)) : []
 
+  const step = !lines.length ? 1 : !revealed ? 2 : 3
+
   return (
     <div className="app">
       <header>
-        <h1>Threshold</h1>
-        <p className="only">For training only. Not for live calls.</p>
-        <div className="seg" role="group" aria-label="Mode">
-          <button aria-pressed={practice} onClick={() => { setPractice(true); setGuess(null); setWalk(null); setPlaying(false) }}>Practice</button>
-          <button aria-pressed={!practice} onClick={() => setPractice(false)}>Show the plan</button>
+        <div className="brand">
+          <h1>Threshold</h1>
+          <span className="county-tag">Forsyth County, GA</span>
         </div>
-        <label className={`ai ${ai.ready ? '' : 'off'}`} title={ai.ready ? 'Sends the call text to the Claude API' : 'Add credentials to turn this on. See the README.'}>
-          <input type="checkbox" checked={ai.on} disabled={!ai.ready} onChange={e => setAi(a => ({ ...a, on: e.target.checked }))} />
-          {ai.ready ? 'Read calls with AI' : 'AI off, using built-in rules'}
-        </label>
+        <nav className="stepper" aria-label="How to use">
+          <span className={step === 1 ? 'cur' : 'done'}><b>1</b> Pick a call</span>
+          <span className="sep" aria-hidden="true">›</span>
+          <span className={step === 2 ? 'cur' : step > 2 ? 'done' : ''}><b>2</b> Make your call</span>
+          <span className="sep" aria-hidden="true">›</span>
+          <span className={step === 3 ? 'cur' : ''}><b>3</b> Walk the route</span>
+        </nav>
+        <div className="head-right">
+          <span className={`ai-pill ${ai.ready && ai.on ? 'live' : ''}`} title={ai.ready ? `Using ${ai.provider ?? 'AI'} with quote verification` : 'Running on built-in rules'}>
+            {ai.ready && ai.on && <span className="ai-dot" aria-hidden="true" />}
+            {ai.ready ? 'AI ready' : 'Offline rules'}
+          </span>
+          <button type="button" className="head-btn" onClick={() => setGuideOpen(true)}>How it works</button>
+        </div>
       </header>
 
       <CallPanel
@@ -124,23 +138,41 @@ export function App() {
         hideAnswers={!revealed} focusLine={focusLine} stages={stages} error={error} onRetry={() => setAttempt(n => n + 1)}
         more={scenario ? scenario.updates.length - heard : 0}
         onMore={() => { resetView(); setHeard(h => h + 1) }}
-        custom={custom} onCustom={setCustom} aiReady={ai.ready}
+        custom={custom} onCustom={setCustom} aiReady={ai.ready} canTranscribe={ai.transcribe}
         onRun={() => { resetView(); setCustomLines(parseTyped(custom.text)) }}
       />
 
       <main>
-        <Scene building={building} facts={view?.facts ?? []} route={route} selectedEntry={revealed ? chosen?.openingId ?? null : entryId}
-          onSelectEntry={setEntryId} floor={floor} showReports={showReports} walk={walking ? walk : null} />
+        {stageView === 'map' && !walking ? (
+          <CountyMap scenarioId={scenarioId} onSelectScenario={pickScenario} onOpen3D={() => setStageView('3d')} />
+        ) : (
+          <Scene building={building} facts={view?.facts ?? []} route={route} selectedEntry={revealed ? chosen?.openingId ?? null : entryId}
+            onSelectEntry={setEntryId} floor={floor} showReports={showReports} walk={walking ? walk : null} />
+        )}
         {!walking && (
           <div className="tools">
-            {floors.length > 1 && (
+            <div className="seg" role="group" aria-label="View">
+              <button aria-pressed={stageView === '3d'} onClick={() => setStageView('3d')}>3D building</button>
+              <button aria-pressed={stageView === 'map'} onClick={() => setStageView('map')}>Forsyth map</button>
+            </div>
+            {stageView === '3d' && floors.length > 1 && (
               <div className="seg" role="group" aria-label="Floor">
-                <button aria-pressed={floor === 'all'} onClick={() => setFloor('all')}>All floors</button>
-                {floors.map((f, i) => <button key={f} aria-pressed={floor === f} onClick={() => setFloor(f)}>{i === 0 ? 'Ground' : i === 1 ? 'Upstairs' : `Floor ${i + 1}`}</button>)}
+                <button aria-pressed={floor === 'all'} onClick={() => setFloor('all')}>All</button>
+                {floors.map((f, i) => <button key={f} aria-pressed={floor === f} onClick={() => setFloor(f)}>{i === 0 ? 'Floor 1' : `Floor ${i + 1}`}</button>)}
               </div>
             )}
-            <label className="check"><input type="checkbox" checked={showReports} onChange={e => setShowReports(e.target.checked)} />Show reports</label>
-            {route && <button className="btn" onClick={startWalk}>Walk the route</button>}
+            {stageView === '3d' && route && <button className="btn walk-cta" onClick={startWalk}>Walk the route →</button>}
+          </div>
+        )}
+        {!walking && stageView === '3d' && (
+          <div className="legend" aria-label="3D model legend">
+            <span><i style={{ background: '#c23f16' }} />Fire</span>
+            <span><i style={{ background: '#59626a' }} />Smoke</span>
+            <span><i style={{ background: '#776700' }} />Gas</span>
+            <span><i style={{ background: '#0b6f61' }} />Needs help</span>
+            <span><i style={{ background: '#a3123a' }} />Threat</span>
+            <span><i style={{ background: '#1f4fd8' }} />Route</span>
+            <em className="legend-tip">Drag to orbit · Scroll to zoom</em>
           </div>
         )}
         {walking && (
@@ -162,9 +194,26 @@ export function App() {
         building={building} analysis={view} revealed={revealed} guess={guess} empty={!lines.length}
         doors={building.openings.filter(isExterior)} entryId={revealed ? chosen?.openingId ?? null : entryId} onEntry={setEntryId}
         onGuess={(code: DecisionCode) => { setGuess({ code, entryId }); setEntryId(null) }}
+        onSkip={() => setPractice(false)}
+        onPractice={() => { setPractice(true); setGuess(null); setWalk(null); setPlaying(false) }}
         targetId={targetId} onTarget={id => { setTargetId(id); setEntryId(null) }}
         wayOut={wayOut} onWayOut={v => { setWayOut(v); setEntryId(null) }} chosen={chosen} options={options}
         onSource={setFocusLine} floorName={id => (floors.length > 1 && roomById(building, id)?.floor !== floors[0] ? 'upstairs' : '')}
+      />
+      <GuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onJump={action => {
+          if (action === 'map') {
+            setStageView('map')
+          } else if (action === 'food-drive') {
+            pickScenario('food-drive')
+            setStageView('3d')
+          } else {
+            pickScenario('custom')
+            setStageView('3d')
+          }
+        }}
       />
     </div>
   )

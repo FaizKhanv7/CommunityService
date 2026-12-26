@@ -112,6 +112,15 @@ describe('scenarios', () => {
     expect(a.decision.dissent.join()).toContain('People inside')
     expect(ids(at('gas-welfare', 3))).toEqual(expect.arrayContaining(['electrical:utility', 'locked:front', 'unlocked:back']))
   })
+  it('food drive: finds seniors and volunteer and routes around blocked delivery door', () => {
+    const a = at('food-drive', 1)
+    expect(a.decision.code).toBe('stage')
+    expect(room(a, 'victim:seniors')).toBe('reading')
+    expect(a.entries[0]?.route).not.toBeNull()
+    const b = at('food-drive', 3)
+    expect(room(b, 'victim:volunteer')).toBe('class-1')
+    expect(b.entries.find(e => e.openingId === 'delivery')?.blockedBy).toBe('Reported blocked')
+  })
   it('active threat: go in, by a way that avoids the threat', () => {
     const a = at('active-threat', 1)
     expect(a.decision.code).toBe('enter')

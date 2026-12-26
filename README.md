@@ -20,11 +20,11 @@ By Abishek Mohan, Faiz Khan and Sarthak Bagal.
 
 This repo also holds an earlier project, Threshold:
 
-# Threshold
+# Threshold · Forsyth County
 
-A training simulator for planning emergency entries. You read a 911 call, look over a 3D model of the building, and decide: go in, hold, contain, or pass it up. Then you compare your call with the plan.
+A community emergency training simulator built for **Forsyth County / Cumming, Georgia**. You read or speak a 911 call, review real local emergency staging hubs on a **Forsyth County map**, inspect a **3D model of a fictional building**, and decide: go in, hold, contain, or pass it up. Then you compare your call with the verified plan.
 
-**For training only.** The rules are simplified and no agency has reviewed them. Don't use it on a live call. Use made-up buildings and calls.
+**For training only.** The rules are simplified and no agency has reviewed them. Don't use it on a live call. All drill buildings and addresses are fictional — no real private residences are mapped or looked up.
 
 ## Run it
 
@@ -65,17 +65,30 @@ If the caller doesn't say where something is, the location stays blank and becom
 
 ## Optional: AI
 
-With Claude API credentials, Claude reads the call and writes the briefing, and you can load a photo of a floor plan. It copes better with messy calls than the keyword rules. The decision and the routes always come from the fixed rules.
+With either a **Groq** or **Anthropic** API key, an AI model reads the call and writes the radio briefing. With Groq, you can also speak a call directly into the microphone using `whisper-large-v3-turbo`. With Anthropic, you can load a photo of a floor plan. The decision and the routes always come from the fixed rules.
 
 ```
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+# Option A: Groq (fast, free-tier friendly — call parsing, briefings & voice transcription)
+GROQ_API_KEY=your_key_here
+
+# Option B: Anthropic Claude (call parsing, briefings & floor-plan image tracing)
+ANTHROPIC_API_KEY=your_key_here
 ```
 
-A key can also go in a `.env` file. Restart the server afterwards.
+Put your key in a `.env` file (gitignored) and restart the server.
 
-Any AI statement whose quote isn't in the call, or that names a room that isn't in the building, is thrown out and counted on screen. If the AI fails, the built-in rules take over.
+Any AI statement whose quote isn't in the call, or that names a room that isn't in the building, is thrown out and counted in the **Verified / Rejected** strip on screen. If the AI fails, the built-in rules take over automatically.
 
-When it's on, the call text and any floor plan image go to Anthropic. The model used, Claude Opus 5.6, requires 30-day data retention.
+When AI is on, the call text (and optional microphone audio for Groq Whisper, or floor plan image for Claude) is sent to the configured provider.
+
+## Libraries, APIs & Hackathon Disclosures
+
+Built with open-source libraries and APIs:
+- **Frontend:** React 19, Vite, TypeScript, Three.js, `@react-three/fiber`, `@react-three/drei`, Leaflet + OpenStreetMap tiles, `@fontsource/barlow`, Web Speech API (`speechSynthesis`), `MediaRecorder`
+- **Local Public Civic Data:** Public addresses & non-emergency lines for Forsyth County Fire Dept HQ, Forsyth County Sheriff's Office HQ, Forsyth County CERT / North Precinct, Northside Hospital Forsyth, Cumming City Hall, Central Park Rec Center, and Fowler Park.
+- **Backend:** Hono, `@hono/node-server`, Zod, `tsx`
+- **Testing:** Vitest
+- **AI Providers (optional):** Groq (`openai/gpt-oss-120b` for structured call parsing/briefings, `whisper-large-v3-turbo` for voice transcription) and Anthropic SDK (`@anthropic-ai/sdk`)
 
 ## Add a building
 

@@ -14,10 +14,28 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-export async function health(): Promise<{ ai: boolean }> {
+export async function health(): Promise<{ ai: boolean; provider?: string | null; transcribe?: boolean }> {
   const res = await request('/api/health')
   if (!res.ok) throw await failure(res)
   return res.json()
+}
+
+export async function transcribeCall(blob: Blob): Promise<string> {
+  const mediaType = blob.type || 'audio/webm'
+  const url = await new Promise<string>((ok, no) => {
+    const r = new FileReader()
+    r.onload = () => ok(r.result as string)
+    r.onerror = () => no(new Error('Could not read recorded audio.'))
+    r.readAsDataURL(blob)
+  })
+  const res = await fetch('/api/transcribe', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mediaType, data: url.slice(url.indexOf(',') + 1) }),
+  })
+  if (!res.ok) throw await failure(res)
+  const data = await res.json() as { text: string }
+  return data.text
 }
 
 /** Streams the analysis stage by stage and resolves with the finished plan. */

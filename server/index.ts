@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { analyze } from '../shared/engine.ts'
 import type { Building, StreamEvent } from '../shared/types.ts'
 import { checkBuilding } from '../shared/validate.ts'
-import { connect, hooks, readPlan } from './ai.ts'
+import { canTranscribe, connect, hooks, provider, readPlan, transcribeAudio } from './ai.ts'
 
 const num = z.number().finite().min(-1000).max(1000)
 const id = z.string().min(1).max(60)
@@ -26,13 +26,14 @@ const AnalyzeInput = z.object({
   useAi: z.boolean(),
 })
 const ImageInput = z.object({ mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']), data: z.string().min(100) })
+const AudioInput = z.object({ mediaType: z.string().min(3).max(60), data: z.string().min(100) })
 
 // Checked in the background so the server answers straight away.
 const ai = connect()
 const app = new Hono()
 app.use('/api/*', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: c => c.json({ message: 'That file is too big. Keep it under 5 MB.' }, 413) }))
 
-app.get('/api/health', async c => c.json({ ai: await ai }))
+app.get('/api/health', async c => c.json({ ai: await ai, provider: provider(), transcribe: canTranscribe() }))
 
 app.post('/api/analyze', async c => {
   const input = AnalyzeInput.safeParse(await c.req.json().catch(() => null))
@@ -65,11 +66,24 @@ app.post('/api/plan-image', async c => {
   }
 })
 
+app.post('/api/transcribe', async c => {
+  await ai
+  if (!canTranscribe()) return c.json({ message: 'Voice transcription needs GROQ_API_KEY in .env.' }, 503)
+  const input = AudioInput.safeParse(await c.req.json().catch(() => null))
+  if (!input.success) return c.json({ message: 'The audio clip could not be read.' }, 400)
+  try {
+    return c.json({ text: await transcribeAudio(input.data.mediaType, input.data.data) })
+  } catch (e) {
+    console.error(e)
+    return c.json({ message: 'Voice transcription failed. Try speaking again or type the call.' }, 502)
+  }
+})
+
 if (existsSync('dist')) app.use('*', serveStatic({ root: './dist' }))
 
 const port = Number(process.env.API_PORT ?? 8787)
 // Local only on purpose: there is no sign-in, so this shouldn't be reachable from the network.
 serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => {
   console.log(`Threshold server on http://127.0.0.1:${port}`)
-  void ai.then(on => console.log(`AI ${on ? 'on' : 'off, using built-in rules'}`))
+  void ai.then(on => console.log(`AI ${on ? `on (${provider()})` : 'off, using built-in rules'}`))
 })

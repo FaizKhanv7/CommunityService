@@ -3,7 +3,7 @@ import { BUILDINGS } from '../shared/buildings.ts'
 import { SCENARIOS } from '../shared/scenarios.ts'
 import type { Analysis, Building, Line, Scenario, StageId } from '../shared/types.ts'
 import { checkBuilding } from '../shared/validate.ts'
-import { readPlanImage } from './api.ts'
+import { readPlanImage, transcribeCall } from './api.ts'
 
 export interface Stage { status: 'running' | 'done'; ms?: number; detail?: string }
 const STAGES: [StageId, string][] = [['read', 'Read the call'], ['map', 'Map the building'], ['route', 'Rank the ways in'], ['assess', 'Weigh it up'], ['brief', 'Write the briefing']]
@@ -15,7 +15,7 @@ interface Props {
   /** Practice mode, before the trainee has answered. */
   hideAnswers: boolean
   more: number; onMore: () => void
-  custom: { building: Building; text: string }; onCustom: (c: { building: Building; text: string }) => void; onRun: () => void; aiReady: boolean
+  custom: { building: Building; text: string }; onCustom: (c: { building: Building; text: string }) => void; onRun: () => void; aiReady: boolean; canTranscribe: boolean
 }
 
 /** Splits a line so every quoted sentence can be marked in place. */
@@ -50,14 +50,14 @@ export function CallPanel(p: Props) {
 
   return (
     <section className="panel call" aria-label="The call">
+      <div className="panel-kicker">Step 1 · Read the 911 call</div>
       <div className="pick">
-        <label htmlFor="scenario">Incident</label>
+        <label htmlFor="scenario">Choose a training scenario</label>
         <select id="scenario" value={p.scenarioId} onChange={e => p.onScenario(e.target.value)}>
           {SCENARIOS.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-          <option value="custom">Your own call</option>
+          <option value="custom">Your own call (voice or text)</option>
         </select>
-        <p><strong>{p.building.address}</strong>. {p.building.summary}.</p>
-        {p.scenario && <p>{p.scenario.brief}</p>}
+        <p className="scenario-meta"><strong>{p.building.name}</strong> · {p.scenario ? p.scenario.brief : 'Speak or type a fictional emergency call.'}</p>
       </div>
 
       {!p.scenario && <CustomForm {...p} />}
@@ -81,24 +81,73 @@ export function CallPanel(p: Props) {
 
       {p.error ? (
         <div className="error" role="alert"><p>{p.error}</p><button className="btn" onClick={p.onRetry}>Try again</button></div>
-      ) : p.lines.length > 0 && (
-        <ul className="stages" aria-label="Analysis progress">
-          {STAGES.map(([id, name]) => {
-            const s = p.stages[id]
-            return <li key={id} className={s?.status ?? 'waiting'}><span>{name}</span><span>{s?.status === 'done' ? (p.hideAnswers && id !== 'read' && id !== 'map' ? 'Done' : s.detail) : s ? 'Working' : ''}</span></li>
-          })}
-        </ul>
-      )}
+      ) : null}
       {p.analysis?.ai.note && <p className="denied">{p.analysis.ai.note}</p>}
-      {(p.analysis?.ai.dropped ?? 0) > 0 && <p className="denied">Threw out {p.analysis!.ai.dropped} AI statement{p.analysis!.ai.dropped === 1 ? '' : 's'} with no match in the call or the floor plan.</p>}
+      <div className="call-foot">
+        {p.analysis && (p.analysis.ai.parse || p.analysis.ai.briefing) && (
+          <div className="trust" aria-label="AI verification">
+            <span><strong>Verified</strong> · {p.analysis.facts.length} exact quote{p.analysis.facts.length === 1 ? '' : 's'}</span>
+            <span className={p.analysis.ai.dropped > 0 ? 'warn' : ''}>{p.analysis.ai.dropped} rejected</span>
+          </div>
+        )}
+        {p.lines.length > 0 && !p.error && (
+          <details className="checks-drop">
+            <summary>How this was analyzed</summary>
+            <ul className="stages" aria-label="Analysis progress">
+              {STAGES.map(([id, name]) => {
+                const s = p.stages[id]
+                return <li key={id} className={s?.status ?? 'waiting'}><span>{name}</span><span>{s?.status === 'done' ? (p.hideAnswers && id !== 'read' && id !== 'map' ? 'Done' : s.detail) : s ? 'Working' : ''}</span></li>
+              })}
+            </ul>
+          </details>
+        )}
+      </div>
     </section>
   )
 }
 
 function CustomForm(p: Props) {
   const [busy, setBusy] = useState(false)
+  const [recording, setRecording] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const recorder = useRef<MediaRecorder | null>(null)
+  const chunks = useRef<Blob[]>([])
   const uploaded = !BUILDINGS.some(b => b.id === p.custom.building.id)
+
+  const toggleMic = async () => {
+    setMessage(null)
+    if (recording && recorder.current) {
+      recorder.current.stop()
+      setRecording(false)
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mr = new MediaRecorder(stream)
+      chunks.current = []
+      mr.ondataavailable = e => { if (e.data.size > 0) chunks.current.push(e.data) }
+      mr.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop())
+        const blob = new Blob(chunks.current, { type: mr.mimeType || 'audio/webm' })
+        setTranscribing(true)
+        try {
+          const text = await transcribeCall(blob)
+          if (text) p.onCustom({ ...p.custom, text: p.custom.text.trim() ? `${p.custom.text.trim()}\n${text}` : text })
+          else setMessage('No speech detected. Try speaking closer to the mic.')
+        } catch (e) {
+          setMessage(e instanceof Error ? e.message : 'Voice transcription failed.')
+        } finally {
+          setTranscribing(false)
+        }
+      }
+      recorder.current = mr
+      mr.start()
+      setRecording(true)
+    } catch {
+      setMessage('Microphone access was denied. Type the call instead.')
+    }
+  }
 
   const load = async (file: File) => {
     setMessage(null)
@@ -141,11 +190,24 @@ function CustomForm(p: Props) {
           onChange={e => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
       </label>
       {message && <p className="denied" role="status">{message}</p>}
-      <label htmlFor="text">What the caller says</label>
+      <div className="row-label">
+        <label htmlFor="text">What the caller says</label>
+        {p.canTranscribe && (
+          <button type="button" className={`mic${recording ? ' live' : ''}`} disabled={transcribing} onClick={() => void toggleMic()}>
+            {transcribing ? 'Transcribing…' : recording ? 'Stop mic' : 'Speak call'}
+          </button>
+        )}
+      </div>
       <textarea id="text" rows={6} value={p.custom.text} onChange={e => p.onCustom({ ...p.custom, text: e.target.value })}
         placeholder={"There's a fire in the kitchen.\nMy son is trapped in the back bedroom."} />
       <p className="hint">One line per sentence or turn. Start a line with "Dispatch:" for questions. Use made-up details, never a real call.</p>
-      <button className="btn wide" disabled={!p.custom.text.trim()}>Build the plan</button>
+      <div className="custom-actions">
+        <button type="button" className="btn quiet" onClick={() => p.onCustom({
+          building: BUILDINGS.find(b => b.id === 'house') ?? p.custom.building,
+          text: "Dispatch: 911, what's the emergency?\nI smell gas in the garage and there are sparks by the laundry door.\nMy dad collapsed in the living room and isn't responding.\nThe front door is locked.",
+        })}>Load sample call</button>
+        <button className="btn" disabled={!p.custom.text.trim()}>Build the plan</button>
+      </div>
     </form>
   )
 }

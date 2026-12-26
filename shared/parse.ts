@@ -34,14 +34,14 @@ const ATTACK = /\b(?:gun ?shots?|shots?|shooting|gunfire|opened fire|stabb(?:ed|
 const SELF_HARM = /\b(?:hurt|harm|kill|shoot|cut)(?:ing)? (?:him|her|them)sel(?:f|ves)\b|\bsuicid/i
 const NOBODY = /\b(?:nobody|no one|no-one) (?:else )?(?:is |was )?(?:still )?(?:in|inside)\b|\beveryone(?:'s| is| got| made it) (?:is )?out\b/i
 const OUTSIDE = /\b(?:outside|lawn|yard|driveway|across the street|next door|got out|made it out|my car|porch)\b/i
-const STUCK = /\b(?:trapped|stuck|hiding|hid|can(?:'|no)t get out|locked in|still in(?:side)?|(?:is|are)n't answering|not answering|won't wake|went (?:back )?in(?:side)?|in there|barricaded in)\b/i
-const URGENT = /\b(?:can(?:'|no)t (?:walk|move|breathe)|(?:is|are)n't (?:moving|breathing)|not (?:moving|breathing|responding)|unconscious|unresponsive|bleeding|injured|is hurt|been (?:shot|stabbed)|passed out|collapsed|on the (?:floor|ground))\b/i
+const STUCK = /\b(?:trapped|stuck|hiding|hid|can(?:'|no)t get out|locked in|still in(?:side)?|(?:is|are)n't answering|not answering|won't wake|went (?:back )?in(?:side)?|in there|barricaded in|coughing)\b/i
+const URGENT = /\b(?:can(?:'|no)t (?:walk|move|breathe)|(?:is|are)n't (?:moving|breathing)|not (?:moving|breathing|responding)|unconscious|unresponsive|bleeding|injured|is hurt|been (?:shot|stabbed)|passed out|collapsed|on the (?:floor|ground)|use walkers?|wheelchair|coughing)\b/i
 const UNSURE = /\b(?:not sure|don't know|might be|maybe|i think)\b/i
 
 const RELATIONS: [RegExp, 'm' | 'f' | null][] = [
   [/\b(?:son|boy|brother|dad|father|husband|grandpa|grandfather|uncle|boyfriend|nephew)\b/i, 'm'],
   [/\b(?:daughter|girl|sister|mom|mum|mother|wife|grandma|grandmother|aunt|girlfriend|niece)\b/i, 'f'],
-  [/\b(?:neighbou?r|roommate|coworker|teacher|student|staff|friend|baby|child|children|kids?|parents|tenant|patient|someone)\b/i, null],
+  [/\b(?:neighbou?r|roommate|coworker|teacher|student|staff|volunteer|senior|seniors|elderly|resident|residents|guest|guests|friend|baby|child|children|kids?|parents|tenant|patient|someone)\b/i, null],
 ]
 const SUBJECT: [RegExp, 'm' | 'f' | null][] = [
   [/\bex-?(?:husband|boyfriend)\b|\bgunman\b|\b(?:a|the|this|some|another|armed) (?:man|guy)\b/i, 'm'],

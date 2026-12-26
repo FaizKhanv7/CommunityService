@@ -97,4 +97,28 @@ export const SCENARIOS: Scenario[] = [
       ],
     ],
   },
+  {
+    id: 'food-drive',
+    title: 'Food drive kitchen fire, seniors in reading room',
+    buildingId: 'center',
+    brief: 'A Saturday community food drive is underway. Volunteer safety leads are on scene awaiting the engine.',
+    updates: [
+      [
+        D('911, what is the address of your emergency?'),
+        C("200 Riverside Drive, the community center. There's a grease fire in the kitchen and heavy smoke in the corridor."),
+        D('Is everyone out of the building?'),
+        C("No, six seniors from the food pantry are still in the reading room. Two of them use walkers and can't move fast."),
+        D('Where are the volunteers right now?'),
+        C("Most of us are out front by the main entrance. I can't get past the smoke in the corridor."),
+      ],
+      [
+        C("The delivery door in the kitchen is blocked by donation crates, nobody can use it."),
+        C('There is a volunteer coughing in classroom 1, she went back for the sign-in binder.'),
+      ],
+      [
+        C("The fire alarm tripped the lobby doors. The main entrance is open though."),
+        C('I can smell smoke in the gym now too.'),
+      ],
+    ],
+  },
 ]

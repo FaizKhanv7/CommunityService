@@ -15,6 +15,7 @@ const POSITION = { go: 'Go in', hold: 'Wait', 'no-go': "Don't go in", unknown: "
 interface Props {
   building: Building; analysis: Analysis | null; revealed: boolean; guess: Guess | null; empty: boolean
   doors: Opening[]; entryId: string | null; onEntry: (id: string) => void; onGuess: (code: DecisionCode) => void
+  onSkip: () => void; onPractice: () => void
   targetId: string | null; onTarget: (id: string) => void
   wayOut: boolean; onWayOut: (v: boolean) => void; chosen: EntryOption | null; options: EntryOption[]
   onSource: (line: number) => void; floorName: (roomId: string) => string
@@ -32,24 +33,26 @@ function YourCall(p: Props & { analysis: Analysis }) {
   return (
     <section className="panel plan" aria-label="Your call">
       <form className="yours" onSubmit={e => { e.preventDefault(); if (code) p.onGuess(code) }}>
-        <h2>What's your call?</h2>
-        <p>Read the transcript and look over the building. Decide before you see the plan.</p>
+        <div className="panel-kicker">Step 2 · Make your call</div>
+        <h2>What would you do?</h2>
+        <p>Read the call on the left and look at the 3D building. Pick your answer to unlock the safest route.</p>
         <fieldset>
-          <legend>Decision</legend>
+          <legend>Choose a decision</legend>
           {CHOICES.map(([id, title, why]) => (
-            <label key={id} className="choice"><input type="radio" name="code" checked={code === id} onChange={() => setCode(id)} /><span><strong>{title}</strong>{why}</span></label>
+            <label key={id} className={`choice${code === id ? ' picked' : ''}`}><input type="radio" name="code" checked={code === id} onChange={() => setCode(id)} /><span><strong>{title}</strong>{why}</span></label>
           ))}
         </fieldset>
         <fieldset>
-          <legend>If someone has to go in, which way?</legend>
-          <p className="hint">Pick here or click an arrow on the model.</p>
+          <legend>Which door would you use? <small className="opt-tag">Optional</small></legend>
+          <p className="hint">Pick below, or click any arrow on the 3D building.</p>
           <div className="doors">
             {p.doors.map(o => (
-              <label key={o.id}><input type="radio" name="door" checked={p.entryId === o.id} onChange={() => p.onEntry(o.id)} /><span>{o.name}</span></label>
+              <label key={o.id} className={p.entryId === o.id ? 'picked' : ''}><input type="radio" name="door" checked={p.entryId === o.id} onChange={() => p.onEntry(o.id)} /><span>{o.name}</span></label>
             ))}
           </div>
         </fieldset>
-        <button className="btn wide" disabled={!code}>Compare with the plan</button>
+        <button className="btn wide" disabled={!code}>See the recommended plan →</button>
+        <button type="button" className="link skip-link" onClick={p.onSkip}>Skip quiz and show the plan</button>
       </form>
     </section>
   )
@@ -64,7 +67,12 @@ function Debrief({ analysis: a, guess, building }: { analysis: Analysis; guess: 
   const best = a.entries[0]?.route ? lower(openingById(building, a.entries[0].openingId)!.name) : null
   return (
     <div className="debrief">
-      <h3>Your call</h3>
+      <div className="debrief-head">
+        <h3>Your call</h3>
+        <span className={`match-pill ${same && rank === 0 ? 'good' : same ? 'ok' : 'diff'}`}>
+          {same && rank === 0 ? 'Exact match' : same ? 'Right call' : 'Compare reasoning'}
+        </span>
+      </div>
       <p>{same ? <>You chose <strong>{lower(mine)}</strong>, the same as the plan.</> : <>You chose <strong>{lower(mine)}</strong>. The plan says <strong>{lower(a.decision.title)}</strong>.</>}</p>
       {entry && (
         <p>
@@ -83,15 +91,37 @@ type Tab = 'route' | 'briefing' | 'views'
 function Plan(p: Props & { analysis: Analysis }) {
   const [tab, setTab] = useState<Tab>('route')
   const [all, setAll] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
   const a = p.analysis
   const route = p.chosen?.route ?? null
   const target = a.targets.find(t => t.factId === p.targetId) ?? a.targets[0]
   const shown = all ? p.options : p.options.slice(0, 4)
   const selectedHidden = p.chosen && !shown.includes(p.chosen)
 
+  const toggleSpeak = () => {
+    if (!('speechSynthesis' in window)) return
+    if (speaking) {
+      window.speechSynthesis.cancel()
+      setSpeaking(false)
+      return
+    }
+    window.speechSynthesis.cancel()
+    const text = a.briefing.map(l => l.text).join(' ')
+    const u = new SpeechSynthesisUtterance(text)
+    u.rate = 1.02
+    u.onend = () => setSpeaking(false)
+    u.onerror = () => setSpeaking(false)
+    setSpeaking(true)
+    window.speechSynthesis.speak(u)
+  }
+
   return (
     <section className="panel plan" aria-label="The plan">
       <div className={`decision d-${a.decision.code}`}>
+        <div className="dec-top">
+          <span>Step 3 · Recommended plan</span>
+          <button type="button" className="dec-reset" onClick={p.onPractice}>Try quiz again</button>
+        </div>
         <h2>{a.decision.title}</h2>
         <p>{a.decision.reason}</p>
       </div>
@@ -99,7 +129,7 @@ function Plan(p: Props & { analysis: Analysis }) {
       {p.guess && <Debrief analysis={a} guess={p.guess} building={p.building} />}
 
       <div className="tabs" role="tablist" aria-label="Plan sections">
-        {([['route', 'Route'], ['briefing', 'Briefing'], ['views', 'Viewpoints']] as const).map(([id, name]) => (
+        {([['route', 'Best route'], ['briefing', 'Briefing'], ['views', 'Why?']] as const).map(([id, name]) => (
           <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="tabpanel" onClick={() => setTab(id)}>{name}</button>
         ))}
       </div>
@@ -141,6 +171,13 @@ function Plan(p: Props & { analysis: Analysis }) {
 
         {tab === 'briefing' && (
           <>
+            {'speechSynthesis' in window && (
+              <div className="brief-tools">
+                <button type="button" className="btn quiet" onClick={toggleSpeak}>
+                  {speaking ? 'Stop radio briefing' : 'Read briefing aloud'}
+                </button>
+              </div>
+            )}
             {([['situation', 'What we know'], ['action', 'What to do'], ['watch', 'Watch for']] as const).map(([section, title]) => {
               const rows = a.briefing.filter(l => l.section === section)
               return rows.length > 0 && (
