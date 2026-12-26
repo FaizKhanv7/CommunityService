@@ -1,0 +1,100 @@
+/* The start page's navbar and opening screen. --ember is only used here, for the headline and the main action. */
+.app.start { --ember: #ff9d45; --bar: 68px; }
+.name { display: inline-flex; align-items: center; gap: 10px; }
+
+.top { position: sticky; top: 0; z-index: 50; min-height: var(--bar); padding: 0 28px; gap: 36px; background: var(--dusk); color: #fff; border-bottom: 1px solid rgb(255 255 255 / 0.12); }
+.top nav { flex: 1; gap: 4px; }
+.top .item { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 6px; background: none; padding: 9px 13px; font-size: 17px; font-weight: 500; white-space: nowrap; transition: background 140ms; }
+.top .item:hover, .top .item[aria-expanded='true'] { background: rgb(255 255 255 / 0.1); }
+.top .item svg { transition: rotate 160ms; }
+.top .item[aria-expanded='true'] svg { rotate: 180deg; }
+.go { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.top .btn { font-size: 16px; padding: 8px 18px; }
+.app.start .btn.ghost { background: transparent; color: #fff; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.55); }
+.app.start .btn.ghost:hover { background: rgb(255 255 255 / 0.1); }
+.app.start .btn.ghost:disabled { color: rgb(255 255 255 / 0.5); }
+.app.start .btn.hot-btn { background: var(--ember); color: var(--ink); }
+.app.start .btn.hot-btn:hover { background: #ffb26c; }
+.top .file:has(:focus-visible), .dropbox.file:has(:focus-visible) { outline-color: #fff; }
+.burger { display: none; border: 0; background: none; padding: 10px 0; font-weight: 600; }
+
+.drop { position: relative; }
+.panel { position: absolute; top: calc(100% + 10px); left: 0; background: var(--paper); color: var(--ink); border-radius: 10px; padding: 14px; box-shadow: 0 24px 60px rgb(0 0 0 / 0.4); }
+.panel ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.panel.burns ul { grid-template-columns: repeat(2, 280px); }
+.panel li, .panel a { display: grid; line-height: 22px; }
+.panel li { font-size: 16px; }
+.panel.burns li, .panel a { padding: 9px 12px; }
+.panel li span { color: var(--soft); font-size: 15px; font-weight: 400; }
+.panel.guides ul { width: 320px; }
+.panel a { text-decoration: none; border-radius: 6px; }
+.panel a:hover { background: #f1f3f5; }
+
+.app.start, .app.start main { display: block; height: auto; }
+.hero { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: calc(100vh - var(--bar)); min-height: calc(100svh - var(--bar)); color: #fff; background: linear-gradient(to top, #43190f, #1d1217 38%, var(--dusk) 72%); }
+.sparks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+.hero-copy { position: relative; z-index: 3; justify-self: center; align-self: center; width: min(600px, calc(100vw - 40px)); padding: 28px 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; pointer-events: none; }
+.hero-copy > * { pointer-events: auto; }
+.hero h1 { font-size: clamp(46px, min(6.1vw, 11.4vh), 104px); line-height: 0.94; font-weight: 850; letter-spacing: -0.03em; white-space: nowrap; }
+.hero h1 span { display: block; text-transform: uppercase; }
+.hero h1 em { display: block; margin-top: 0.22em; font: italic 400 0.56em/1.1 'Libre Caslon Text', Georgia, serif; letter-spacing: -0.025em; color: var(--ember); }
+.sub { margin-top: 22px; font-size: 19px; line-height: 28px; max-width: 29em; text-wrap: balance; }
+.dropbox { display: flex; align-items: center; justify-content: center; gap: 18px; width: min(480px, 100%); min-height: 104px; margin: 26px 0 16px; padding: 18px 24px; border: 2px dashed rgb(255 255 255 / 0.55); border-radius: 12px; background: rgb(14 19 27 / 0.78); text-align: left; transition: background 160ms, border-color 160ms, scale 160ms; }
+.dropbox > svg { flex: none; color: var(--ember); }
+.dropbox > span { display: grid; line-height: 25px; }
+.dropbox strong { font-size: 20px; }
+.dropbox > span > span { font-size: 16px; color: #c3cad3; }
+.dropbox:hover, .dropbox.over { border-color: var(--ember); background: rgb(40 24 22 / 0.92); }
+.dropbox.over { border-style: solid; scale: 1.02; }
+.fine { margin-top: 14px; font-size: 15px; line-height: 21px; color: #c3cad3; }
+
+.pictures { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.bunch { position: absolute; inset: 0; }
+.bunch.left { transform: translateX(calc(var(--apart, 0vw) * -1)); }
+.bunch.right { transform: translateX(var(--apart, 0vw)); }
+.pic { position: absolute; top: var(--y); width: var(--w); padding: 0; border: 0; background: none; rotate: var(--turn); pointer-events: auto; animation: arrive 620ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--late) backwards; transition: scale 200ms; }
+.left .pic { left: var(--x); --from: -70px; }
+.right .pic { right: var(--x); --from: 70px; }
+.pic:hover { scale: 1.025; }
+.pic img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity 450ms; user-select: none; }
+.print { box-shadow: 0 16px 38px rgb(0 0 0 / 0.5); outline: 9px solid #f7f3ec; outline-offset: -1px; }
+.print:focus-visible { outline-color: #fff; box-shadow: 0 0 0 13px var(--ember); }
+.pic .cool, .pic.safe .hot { opacity: 0; }
+.pic.safe .cool { opacity: 1; }
+@keyframes arrive { from { opacity: 0; translate: var(--from) 0; } }
+.strip { position: relative; z-index: 4; padding: 11px 24px; background: #2a100b; text-align: center; font-size: 15px; line-height: 22px; }
+.how { scroll-margin-top: 0; }
+.app.still .how .stage { height: min(82vh, 66vw); }
+
+@media (max-width: 1190px) {
+  .top nav:not(.open) { display: none; }
+  .burger { display: block; }
+  .top nav.open { position: absolute; inset: 100% 0 auto; flex-direction: column; align-items: stretch; gap: 2px; max-height: calc(100dvh - var(--bar)); padding: 12px 20px 22px; overflow: auto; background: var(--dusk); border-bottom: 1px solid rgb(255 255 255 / 0.16); }
+  .top .item { width: 100%; justify-content: space-between; min-height: 48px; font-size: 18px; }
+  .panel { position: static; margin: 4px 0 8px; box-shadow: none; }
+  .panel.burns ul { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .panel.guides ul { width: auto; }
+  .go { flex-wrap: wrap; margin: 12px 0 0; }
+  .go .btn { flex: 1; text-align: center; padding: 12px 18px; }
+}
+@media (max-width: 1280px) {
+  .hero-copy { width: min(520px, calc(100vw - 40px)); }
+  .pic.wood { left: 8vw; } .pic.shrub { right: 5vw; }
+}
+/* Too narrow for pictures beside the words, so they sit in a row underneath. */
+@media (max-width: 1000px) {
+  .hero { grid-template-rows: auto auto auto; align-content: space-between; }
+  .hero-copy { padding: 40px 0 8px; }
+  .pictures { position: relative; inset: auto; height: clamp(230px, 44vw, 380px); }
+  .pic.fence, .pic.house, .pic.stack { display: none; }
+  .pic { --w: clamp(140px, 27vw, 250px) !important; }
+  .pic.gutter { left: -4vw; top: 16%; } .pic.wood { left: 25vw; top: 22%; --w: clamp(104px, 20vw, 190px) !important; }
+  .pic.bed { right: -5vw; top: 14%; } .pic.shrub { right: 20vw; top: 26%; --w: clamp(116px, 22vw, 200px) !important; }
+}
+@media (max-width: 760px) {
+  .app.start { --bar: 60px; }
+  .top { padding: 0 20px; }
+  .hero h1 { font-size: clamp(34px, 12vw, 80px); }
+  .hero h1 em { font-size: 0.5em; }
+  .sub { font-size: 18px; line-height: 27px; }
+}

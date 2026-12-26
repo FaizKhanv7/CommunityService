@@ -1,118 +1,64 @@
 # First Five Feet
 
-![The example house in First Five Feet](first-five-feet/public/example/house.jpg)
+![The example house in First Five Feet](public/example/house.jpg)
 
-Photograph your home and see what wildfire embers would light first. It marks what could burn within five feet of the walls, ranks what to fix, and shows the embers landing in 3D.
+Photograph your home and see what wildfire embers would light first.
 
-**The app is in [first-five-feet](first-five-feet).** To run it:
+Wind carries embers far ahead of a wildfire, and what sits within five feet of the walls decides a lot. First Five Feet marks those things on your own photo, ranks what to fix first, and lets you watch the embers land before and after.
 
-```
-cd first-five-feet
-npm install
-npm run dev
-```
-
-Open http://localhost:5174 and choose **Use the example house**. No key needed. [Read how it works](first-five-feet/README.md).
-
-By Abishek Mohan, Faiz Khan and Sarthak Bagal.
-
----
-
-This repo also holds an earlier project, Threshold:
-
-# Threshold · Forsyth County
-
-A community emergency training simulator built for **Forsyth County / Cumming, Georgia**. You read or speak a 911 call, review real local emergency staging hubs on a **Forsyth County map**, inspect a **3D model of a fictional building**, and decide: go in, hold, contain, or pass it up. Then you compare your call with the verified plan.
-
-**For training only.** The rules are simplified and no agency has reviewed them. Don't use it on a live call. All drill buildings and addresses are fictional — no real private residences are mapped or looked up.
+**This ranks what to fix. It can't tell you whether a house would survive.** It is not an inspection.
 
 ## Run it
 
-Needs Node 22.9 or newer.
+Needs Node 22.9 or newer, and a recent version of Chrome, Edge, Safari or Firefox.
 
 ```
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. No keys or accounts needed.
+Open http://localhost:5174 and choose **Use the example house**. That needs no key and no AI.
 
-For a demo machine, `npm run build` then `npm start` serves everything from http://localhost:8787. Set `API_PORT` to change the port.
+To have your own photos read for you, copy `.env.example` to `.env`, add a free [Groq key](https://console.groq.com/keys), and restart. Without a key you can still place flags by hand.
 
-`npm test` runs the tests.
-
-## What to try
-
-1. Open **House fire, child upstairs** in Practice mode. Make a decision and click a door on the model.
-2. Compare with the plan, pick the front door route, and walk it. You lose sight of the room in the smoke.
-3. Press **Caller has an update** and watch the plan change.
-4. Pick **Your own call** and type one.
+`npm test` runs the tests. `npm run build` then `npm start` serves everything from http://localhost:8788.
 
 ## How it works
 
-`read the call → map the building → rank the ways in → weigh it up → write the briefing`
+`photo → find hazards → second opinion → measure in feet → blow embers → rank the fixes`
 
-| Step | File | What it does |
+| Step | Where | What it does |
 | --- | --- | --- |
-| Read | `shared/parse.ts` | Pulls hazards, people and door states out of the call, each with an exact quote |
-| Route | `shared/route.ts` | Finds the cheapest path from every door and window, weighted by smoke, gas, fire and threat |
-| Weigh | `shared/assess.ts` | Four viewpoints vote, then fixed rules decide. Disagreement is shown |
-| Brief | `shared/assess.ts` | Writes the briefing. Every line cites the call or the floor plan |
+| Find | `server/groq.ts` | Qwen 3.8 27B on Groq lists things that could burn, with boxes. Malformed answers are dropped |
+| Second opinion | `src/vision.worker.ts` | CLIP, in the browser, names each box without being told the first answer. If it disagrees, the app says so |
+| Outline | `src/vision.worker.ts` | SlimSAM, in the browser, traces the real shape |
+| Measure | `shared/geometry.ts`, `shared/scene.ts` | Four wall corners give the horizon and scale. Depth Anything V2, in the browser, gives relative depth, and the flat ground turns it into feet |
+| Embers | `shared/embers.ts` | 20,000 embers from five wind directions, each bouncing or sticking on whatever the photo shows there |
+| Fire | `shared/fire.ts`, `src/replay.ts` | Fire grows and spreads. The shader lights the photo from where the flames are |
 
-The incidents are in `shared/scenarios.ts` and the buildings in `shared/buildings.ts`.
+The example house is a 3D model. `blender/house.py` builds it in Blender, in feet, and writes the picture, the distances, the hazard outlines and `house.glb`. `src/model.ts` shows it with three.js, and ticking a fix changes the model. To rebuild it, run the three commands at the top of that script.
 
-If the caller doesn't say where something is, the location stays blank and becomes a question to ask. If the call doesn't support a decision, the plan says "Commander to decide".
+Your own photos become 3D from their measured depth instead. In that replay, drag to move around the house, use the arrow keys, or scroll to step closer. `src/behind.ts` fills in the wall and ground that shrubs and logs were hiding. That part is a guess from the surrounding colors, and it isn't used in the ranking.
 
-## Optional: AI
+The ranking comes from the simulation, never from a language model.
 
-With either a **Groq** or **Anthropic** API key, an AI model reads the call and writes the radio briefing. With Groq, you can also speak a call directly into the microphone using `whisper-large-v3-turbo`. With Anthropic, you can load a photo of a floor plan. The decision and the routes always come from the fixed rules.
+The start page's scroll story (`src/Story.tsx`) plays a recording of the same simulation, which is why it can run backwards. The orange sky and the hills' glow are drawn in for the story and aren't simulated. People who ask their device for less motion get a still photo instead.
 
-```
-# Option A: Groq (fast, free-tier friendly — call parsing, briefings & voice transcription)
-GROQ_API_KEY=your_key_here
+## What's estimated
 
-# Option B: Anthropic Claude (call parsing, briefings & floor-plan image tracing)
-ANTHROPIC_API_KEY=your_key_here
-```
+- How easily each material holds an ember and catches (`shared/hazards.ts`) and how fast it burns (`shared/fire.ts`) are our estimates. They follow the usual order, dry fine material first and green plants last, but they are not measurements.
+- Distances assume flat ground, an eight-foot wall, a phone's main camera, and a photo taken at eye level.
+- The simulation leaves out radiant heat, neighbouring houses, and what happens indoors.
+- The replay slows ignition down equally for everything so you can watch it.
 
-Put your key in a `.env` file (gitignored) and restart the server.
+## Privacy
 
-Any AI statement whose quote isn't in the call, or that names a room that isn't in the building, is thrown out and counted in the **Verified / Rejected** strip on screen. If the AI fails, the built-in rules take over automatically.
+With a Groq key, a shrunken copy of each photo goes to Groq to be read. The server keeps the answer in memory, not the photo. Everything else runs in your browser. "Use today's wind" sends the town name to Open-Meteo.
 
-When AI is on, the call text (and optional microphone audio for Groq Whisper, or floor plan image for Claude) is sent to the configured provider.
+The server only accepts connections from this computer unless you set `HOST`. There is no sign-in, so anyone who can reach it can use up your Groq quota.
 
-## Libraries, APIs & Hackathon Disclosures
+## Credits
 
-Built with open-source libraries and APIs:
-- **Frontend:** React 19, Vite, TypeScript, Three.js, `@react-three/fiber`, `@react-three/drei`, Leaflet + OpenStreetMap tiles, `@fontsource/barlow`, Web Speech API (`speechSynthesis`), `MediaRecorder`
-- **Local Public Civic Data:** Public addresses & non-emergency lines for Forsyth County Fire Dept HQ, Forsyth County Sheriff's Office HQ, Forsyth County CERT / North Precinct, Northside Hospital Forsyth, Cumming City Hall, Central Park Rec Center, and Fowler Park.
-- **Backend:** Hono, `@hono/node-server`, Zod, `tsx`
-- **Testing:** Vitest
-- **AI Providers (optional):** Groq (`openai/gpt-oss-120b` for structured call parsing/briefings, `whisper-large-v3-turbo` for voice transcription) and Anthropic SDK (`@anthropic-ai/sdk`)
+By Abishek Mohan, Faiz Khan and Sarthak Bagal.
 
-## Add a building
-
-Pick **Your own call** and load a JSON file. Units are feet, x runs left to right, y runs back to front. Rooms are rectangles that share walls, and each opening sits on a wall.
-
-```json
-{
-  "name": "Corner shop",
-  "rooms": [
-    { "id": "shop", "name": "Shop", "floor": 1, "x": 0, "y": 12, "w": 20, "d": 20 },
-    { "id": "store", "name": "Storeroom", "floor": 1, "x": 0, "y": 0, "w": 20, "d": 12 }
-  ],
-  "openings": [
-    { "id": "front", "name": "Shop door", "a": "shop", "b": "outside", "kind": "door", "at": [10, 32], "width": 3 },
-    { "id": "inner", "name": "Storeroom door", "a": "shop", "b": "store", "kind": "door", "at": [10, 12], "width": 3 }
-  ]
-}
-```
-
-`kind` is `door`, `open`, `window` or `stairs`.
-
-## Known limits
-
-- The built-in reader matches keywords. It will miss unusual phrasing, so check the underlined parts of the call.
-- Route weights and decision rules are estimates. Have a training officer review `shared/assess.ts` and the top of `shared/route.ts`.
-- It can't look up a real address or listing. That's on purpose: anyone could use that to plan a break-in.
-- There is no sign-in, so the server only accepts connections from the same computer.
+Example house: our own Blender model, with flags placed by hand. 3D display: three.js (MIT), with Google's Draco decoder (Apache 2.0). Models: Depth Anything V2 Small and SlimSAM (Apache 2.0), CLIP ViT-B/32 (MIT). Weather: Open-Meteo. Fonts: Archivo and Libre Caslon Text. The pictures on the start page are renders of the same house model. Built with AI coding tools.

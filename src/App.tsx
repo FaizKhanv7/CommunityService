@@ -1,220 +1,209 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { BUILDINGS } from '../shared/buildings.ts'
-import { plan } from '../shared/engine.ts'
-import { isExterior, roomById } from '../shared/route.ts'
-import { SCENARIOS } from '../shared/scenarios.ts'
-import type { Analysis, Building, DecisionCode, Line, StageId } from '../shared/types.ts'
-import { analyzeCall, health } from './api.ts'
-import { CallPanel, type Stage } from './CallPanel.tsx'
-import { CountyMap } from './CountyMap.tsx'
-import { GuideModal } from './GuideModal.tsx'
-import { floorsOf, roomAt, along, routeLength } from './geometry.ts'
-import { PlanPanel, type Guess } from './PlanPanel.tsx'
-import { Scene } from './Scene.tsx'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { tally } from '../shared/embers.ts'
+import type { P2 } from '../shared/geometry.ts'
+import { HAZARDS, KINDS, type Hazard, type Kind } from '../shared/hazards.ts'
+import { Brand, Hero, TopNav } from './Hero.tsx'
+import { exampleSide, imageOf, newSide, outlineOf, sceneOf, secondOpinion, SIDES, study, type Side } from './house.ts'
+import { ReplayScreen } from './ReplayScreen.tsx'
+import { Stage } from './Stage.tsx'
+import { Story } from './Story.tsx'
+import { nameIt, outline } from './vision.ts'
 
-const parseTyped = (text: string): Line[] => text.split('\n').map(s => s.trim()).filter(Boolean).map(s => {
-  const m = s.match(/^(dispatch(?:er)?|operator|911|caller)\s*:\s*(.*)$/i)
-  return { speaker: m && !/caller/i.test(m[1]) ? 'dispatch' : 'caller', text: m ? m[2] : s }
-})
+const WHOLE: [number, number, number, number] = [0, 0, 1, 1]
+type Screen = 'start' | 'marked' | 'fixes' | 'replay'
+const lower = (s: string) => s[0].toLowerCase() + s.slice(1)
+const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
 
 export function App() {
-  const [scenarioId, setScenarioId] = useState(SCENARIOS[0].id)
-  const [heard, setHeard] = useState(1)
-  const [custom, setCustom] = useState<{ building: Building; text: string }>({ building: BUILDINGS[0], text: '' })
-  const [customLines, setCustomLines] = useState<Line[]>([])
-  const [practice, setPractice] = useState(true)
-  const [guess, setGuess] = useState<Guess | null>(null)
-  const [ai, setAi] = useState<{ ready: boolean; on: boolean; provider: string | null; transcribe: boolean }>({ ready: false, on: false, provider: null, transcribe: false })
+  const [screen, setScreen] = useState<Screen>('start')
+  const [example, setExample] = useState<Side | null>(null)
+  const [sides, setSides] = useState<Side[]>([]), [at, setAt] = useState(0)
+  const [reader, setReader] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [mode, setMode] = useState<'look' | 'adjust' | 'place'>('look')
+  const [draft, setDraft] = useState<{ hazard: Hazard; reading: boolean } | null>(null)
+  const [fixed, setFixed] = useState<Set<string>>(new Set())
+  const [removed, setRemoved] = useState<{ side: string; hazard: Hazard; index: number } | null>(null)
+  const [problem, setProblem] = useState('')
+  // People who ask for less motion get the still photo. So does any browser that can't draw the story.
+  const [still, setStill] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const about = useRef<HTMLDialogElement>(null), how = useRef<HTMLElement>(null)
 
-  const [analysis, setAnalysis] = useState<Analysis | null>(null)
-  const [seen, setSeen] = useState<Set<string>>(new Set())
-  const [stages, setStages] = useState<Partial<Record<StageId, Stage>>>({})
-  const [error, setError] = useState<string | null>(null)
-  const [attempt, setAttempt] = useState(0)
-
-  const [targetId, setTargetId] = useState<string | null>(null)
-  const [entryId, setEntryId] = useState<string | null>(null)
-  const [wayOut, setWayOut] = useState(false)
-  const [focusLine, setFocusLine] = useState<number | null>(null)
-  const [floor, setFloor] = useState<'all' | number>('all')
-  const showReports = true
-  const [walk, setWalk] = useState<number | null>(null)
-  const [playing, setPlaying] = useState(false)
-  const [stageView, setStageView] = useState<'3d' | 'map'>('3d')
-  const [guideOpen, setGuideOpen] = useState(false)
-
-  const scenario = SCENARIOS.find(s => s.id === scenarioId) ?? null
-  const building = scenario ? BUILDINGS.find(b => b.id === scenario.buildingId)! : custom.building
-  const lines = useMemo(() => (scenario ? scenario.updates.slice(0, heard).flat() : customLines), [scenario, heard, customLines])
-  const lastIds = useRef<{ key: string; ids: Set<string> }>({ key: '', ids: new Set() })
-
-  useEffect(() => { health().then(h => setAi({ ready: h.ai, on: h.ai, provider: h.provider ?? null, transcribe: !!h.transcribe }), () => {}) }, [attempt])
-
-  // Re-read the whole call whenever it grows. A newer run cancels the older one.
-  useEffect(() => {
-    if (!lines.length) { setAnalysis(null); setStages({}); return }
-    const stop = new AbortController()
-    setStages({})
-    setError(null)
-    analyzeCall(building, lines, ai.on, e => {
-      if (e.type === 'stage' && !stop.signal.aborted) setStages(s => ({ ...s, [e.stage]: { status: e.status, ms: e.ms, detail: e.detail } }))
-    }, stop.signal).then(a => {
-      if (stop.signal.aborted) return
-      const key = `${scenarioId}:${building.id}`
-      setSeen(lastIds.current.key === key ? lastIds.current.ids : new Set(a.facts.map(f => f.id + f.roomId)))
-      lastIds.current = { key, ids: new Set(a.facts.map(f => f.id + f.roomId)) }
-      setAnalysis(a)
-    }, (e: Error) => { if (!stop.signal.aborted) setError(e.message === 'Failed to fetch' ? 'The server did not answer. Is it running?' : e.message) })
-    return () => stop.abort()
-  }, [building, lines, ai.on, attempt, scenarioId])
-
-  const resetView = () => { setGuess(null); setTargetId(null); setEntryId(null); setWayOut(false); setFocusLine(null); setWalk(null); setPlaying(false) }
-  const pickScenario = (id: string) => { if (id === scenarioId) return; setScenarioId(id); setHeard(1); setAnalysis(null); setFloor('all'); resetView() }
-
-  // Only trust an analysis that belongs to what's on screen.
-  const current = analysis && analysis.building.id === building.id ? analysis : null
-  const view = useMemo(() => {
-    if (!current || !targetId) return current
-    const next = plan(current.building, current.lines, current.facts, current.denials, targetId)
-    return { ...next, ai: current.ai, briefing: current.ai.briefing ? current.briefing : next.briefing }
-  }, [current, targetId])
-
-  const revealed = !practice || guess !== null
-  const options = view ? (wayOut ? view.exits : view.entries) : []
-  const chosen = options.find(o => o.openingId === entryId) ?? options[0] ?? null
-  const route = revealed ? chosen?.route ?? null : null
-  const walking = walk !== null && route !== null
-
-  useEffect(() => {
-    if (!playing || !route) return
-    const total = routeLength(route)
-    let last = performance.now()
-    let frame = requestAnimationFrame(function tick(now) {
-      const step = ((now - last) / 1000) * 5 / total
-      last = now
-      setWalk(w => Math.min((w ?? 0) + step, 1))
-      frame = requestAnimationFrame(tick)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [playing, route])
-  useEffect(() => { if (walk !== null && walk >= 1) setPlaying(false) }, [walk])
-
-  const startWalk = () => {
-    setWalk(0)
-    setPlaying(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  // Asked again for every photo, because the server may have been starting, or without its key, when the page loaded.
+  const readerOn = async () => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try { const on = (await (await fetch('/api/health')).json()).reader === true; setReader(on); return on } catch { await new Promise(r => setTimeout(r, 700)) }
+    }
+    // No answer isn't the same as no key. Try the photo anyway, so the message says what really went wrong.
+    return true
   }
-  const floors = floorsOf(building)
-  const here = walking ? along(route, walk * (1 - Math.min(8 / routeLength(route), 0.4))) : null
-  const room = here ? roomAt(building, here.x, here.y, Math.round(here.floor)) : null
-  const roomReports = room && view ? view.facts.filter(f => f.roomId === room.id && !['locked', 'blocked', 'unlocked'].includes(f.kind)) : []
 
-  const step = !lines.length ? 1 : !revealed ? 2 : 3
+  useEffect(() => {
+    exampleSide().then(setExample, () => setProblem('The example house could not be loaded. Reload the page to try again.'))
+    void readerOn()
+  }, [])
+
+  const side = sides[at] ?? null
+  // Building a scene takes a moment, so only redo it when something it depends on changes.
+  const cache = useRef(new Map<string, { key: unknown[]; scene: ReturnType<typeof sceneOf> }>())
+  const sceneFor = (s: Side) => {
+    const key = [s.depth, s.wall, s.hazards.map(h => h.id).join(), s.masks], old = cache.current.get(s.id)
+    if (old && old.key.every((k, i) => k === key[i])) return old.scene
+    const scene = sceneOf(s)
+    cache.current.set(s.id, { key, scene })
+    return scene
+  }
+  const scene = side && sceneFor(side)
+  const change = (id: string, f: (s: Side) => Side) => setSides(all => all.map(s => s.id === id ? f(s) : s))
+  const go = (s: Screen) => { setScreen(s); setMode('look'); setDraft(null); window.scrollTo(0, 0) }
+
+  const openExample = () => { if (!example) return; setSides([example]); setAt(0); setSelected(null); setFixed(new Set()); setRemoved(null); go('marked') }
+
+  const addPhotos = async (files: FileList | null) => {
+    setProblem('')
+    const mine = sides.filter(s => s.id !== 'example'), free = SIDES.filter(n => !mine.some(s => s.name === n)), picked = [...(files ?? [])].slice(0, free.length)
+    if (!picked.length) return
+    const made: { side: Side; upload: string }[] = []
+    for (const [i, f] of picked.entries()) try { made.push(await newSide(f, free[i])) } catch { setProblem(`${f.name} could not be opened. Use a JPEG, PNG or WebP photo.`) }
+    if (!made.length) return
+    setSides([...mine, ...made.map(m => m.side)]); setAt(mine.length); setSelected(null); setRemoved(null); go('marked')
+    const on = await readerOn()
+    for (const m of made) await study(m.side, m.upload, on, f => change(m.side.id, f))
+  }
+
+  const ranked = useMemo(() => {
+    if (screen !== 'fixes') return []
+    const all = sides.flatMap((s, i) => {
+      const sc = sceneFor(s)
+      if (!sc) return []
+      const t = tally(sc, s.hazards.map(h => h.kind)), each = s.hazards.map((hazard, k) => ({ hazard, lit: t[k].lit })).sort((a, b) => b.lit - a.lit)
+      // Three shrubs along one wall are one job, shown at the one that lit most.
+      return [...new Set(each.map(e => e.hazard.kind))].map(kind => { const same = each.filter(e => e.hazard.kind === kind); return { hazard: same[0].hazard, ids: same.map(e => e.hazard.id), side: i, lit: same.reduce((n, e) => n + e.lit, 0) } })
+    }).sort((a, b) => b.lit - a.lit)
+    return all.map(r => ({ ...r, share: r.lit / Math.max(1, all[0].lit) }))
+  }, [screen, sides])
+  const current = ranked.find(r => r.ids.includes(selected ?? '')) ?? ranked[0]
+
+  const place = async (p: P2) => {
+    if (!side || draft?.reading) return
+    const id = crypto.randomUUID(), rough: Hazard = { id, kind: 'shrub', box: [Math.max(0, p[0] - 0.05), Math.max(0, p[1] - 0.05), Math.min(1, p[0] + 0.05), Math.min(1, p[1] + 0.05)], pin: p, from: 'you', check: 'none' }
+    setDraft({ hazard: rough, reading: true })
+    try {
+      const image = await imageOf(side), found = await outline(image, side.id, null, p), scores = await nameIt(image, found.box)
+      const best = scores.find(s => s.kind !== 'none')
+      change(side.id, s => ({ ...s, masks: { ...s.masks, [id]: found.mask } }))
+      setDraft(d => d?.hazard.id === id ? { reading: false, hazard: { ...rough, box: found.box, kind: (best?.kind ?? 'shrub') as Kind } } : d)
+    } catch { setDraft(d => d?.hazard.id === id ? { hazard: rough, reading: false } : d) }
+  }
+  const keep = async () => {
+    if (!side || !draft) return
+    const h = draft.hazard
+    change(side.id, s => ({ ...s, note: null, hazards: [...s.hazards, h] }))
+    setSelected(h.id); setDraft(null); setMode('look')
+    if (!side.masks[h.id] || h.kind === 'needles' || h.kind === 'leaves') { const mask = await outlineOf(side, h); change(side.id, s => ({ ...s, masks: { ...s.masks, [h.id]: mask } })) }
+    const check = await secondOpinion(side, h)
+    change(side.id, s => ({ ...s, hazards: s.hazards.map(x => x.id === h.id ? { ...x, check } : x) }))
+  }
+  const remove = (h: Hazard) => { if (!side) return; setRemoved({ side: side.id, hazard: h, index: side.hazards.indexOf(h) }); change(side.id, s => ({ ...s, hazards: s.hazards.filter(x => x.id !== h.id) })); setSelected(null) }
+  const undo = () => { if (!removed) return; change(removed.side, s => ({ ...s, hazards: s.hazards.toSpliced(removed.index, 0, removed.hazard) })); setSelected(removed.hazard.id); setRemoved(null) }
+
+  const chosen = side?.hazards.find(h => h.id === selected) ?? null
+  const info = chosen && HAZARDS[chosen.kind]
+  const adjusting = side !== null && (mode === 'adjust' || (side.wallGuessed && side.busy === null))
+  const mine = sides.some(s => s.id !== 'example')
+  const picker = (label: ReactNode, cls: string) => (
+    <label className={cls}>{label}<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => { void addPhotos(e.target.files); e.target.value = '' }} /></label>
+  )
+
+  // Without the scroll story there is nothing below that explains it, so show the words instead.
+  const showHow = () => still ? about.current?.showModal() : how.current?.scrollIntoView({ behavior: 'smooth' })
 
   return (
-    <div className="app">
-      <header>
-        <div className="brand">
-          <h1>Threshold</h1>
-          <span className="county-tag">Forsyth County, GA</span>
-        </div>
-        <nav className="stepper" aria-label="How to use">
-          <span className={step === 1 ? 'cur' : 'done'}><b>1</b> Pick a call</span>
-          <span className="sep" aria-hidden="true">›</span>
-          <span className={step === 2 ? 'cur' : step > 2 ? 'done' : ''}><b>2</b> Make your call</span>
-          <span className="sep" aria-hidden="true">›</span>
-          <span className={step === 3 ? 'cur' : ''}><b>3</b> Walk the route</span>
+    <div className={`app ${screen} ${still ? 'still' : ''}`}>
+      {screen === 'start' ? <TopNav onHome={() => go('start')} onHow={showHow} onAbout={() => about.current?.showModal()} onExample={openExample} ready={example !== null} picker={picker('Add a photo', 'btn hot-btn file')} /> : <header>
+        <Brand onClick={() => go('start')} />
+        <nav aria-label="Pages">
+          {screen === 'marked' && <>
+            {sides.map((s, i) => <button key={s.id} className={`tab ${i === at ? 'on' : ''}`} aria-pressed={i === at} onClick={() => { setAt(i); setSelected(null); setDraft(null); setMode('look') }}>{s.name}</button>)}
+            {(!mine || sides.length < 4) && picker(mine ? 'Add a side' : 'Use my photos', 'link file')}
+          </>}
+          {screen === 'fixes' && <button className="link" onClick={() => go('marked')}>Back to the photo</button>}
+          {screen === 'replay' && <button className="link" onClick={() => go('fixes')}>Back to the list</button>}
         </nav>
-        <div className="head-right">
-          <span className={`ai-pill ${ai.ready && ai.on ? 'live' : ''}`} title={ai.ready ? `Using ${ai.provider ?? 'AI'} with quote verification` : 'Running on built-in rules'}>
-            {ai.ready && ai.on && <span className="ai-dot" aria-hidden="true" />}
-            {ai.ready ? 'AI ready' : 'Offline rules'}
-          </span>
-          <button type="button" className="head-btn" onClick={() => setGuideOpen(true)}>How it works</button>
+      </header>}
+
+      {screen === 'start' && <main className="start">
+        <Hero onFiles={f => void addPhotos(f)} onHow={showHow} picker={picker} note={problem || (reader ? 'We send your photos to Groq to read them. We don\'t keep them.' : 'Photos stay on this device.')} />
+        <section className="how" ref={how} aria-label="How it works">
+        {!example ? <div className="stage" /> : still || !sceneFor(example) ? <Stage side={example} scene={sceneFor(example)} only={[]} text focus={[0.1, 0.27, 0.9, 0.83]} zoom /> : (
+          <Story side={example} scene={sceneFor(example)!} onFail={() => setStill(true)}>
+            <h2>What would they find at your house?</h2>
+            <div className="row">{picker('Add photos', 'btn file')}<button className="link" onClick={openExample}>Use the example house</button><button className="link" onClick={() => about.current?.showModal()}>How it works</button></div>
+            <p>This is a simulation on a 3D model of a house. It ranks what to fix. It can't tell you whether a house would survive.</p>
+          </Story>
+        )}
+        </section>
+      </main>}
+
+      {screen === 'marked' && side && <main>
+        <Stage side={draft ? { ...side, hazards: [...side.hazards, draft.hazard] } : side} scene={scene} selected={draft?.hazard.id ?? selected} onSelect={mode === 'look' ? setSelected : undefined} onClear={mode === 'look' ? () => setSelected(null) : undefined}
+          focus={adjusting ? WHOLE : undefined} onPlace={mode === 'place' ? p => void place(p) : undefined} adjust={adjusting ? w => change(side.id, s => ({ ...s, wall: w })) : undefined} />
+        <section className="sheet" aria-live="polite">
+          {side.busy && !draft ? <>
+            <ol className="steplist" aria-label={side.busy}>{side.steps.map(s => <li key={s.name} className={s.state}><strong>{s.name}</strong><span>{s.note}</span></li>)}</ol>
+          </> : adjusting ? <>
+            <div className="say"><h2>Match the corners to one wall</h2></div>
+            <div><p>The pink line is measured from these four points. Pick a wall about eight feet tall, and put the lower two where it meets the ground.</p>
+              <div className="row ticks">{([['cornerLeft', 'House turns a corner on the left'], ['cornerRight', 'On the right']] as const).map(([k, l]) => <label key={k}><input type="checkbox" checked={side.wall[k]} onChange={e => change(side.id, s => ({ ...s, wall: { ...s.wall, [k]: e.target.checked } }))} />{l}</label>)}</div></div>
+            <div className="row end"><button className="btn" onClick={() => { change(side.id, s => ({ ...s, wallGuessed: false })); setMode('look') }}>Set the line</button></div>
+          </> : draft ? <>
+            <div className="say"><h2>What is this?</h2></div>
+            <label className="pick">{draft.reading ? 'Looking at that spot' : 'Our best guess, change it if it\'s wrong'}
+              <select value={draft.hazard.kind} disabled={draft.reading} onChange={e => setDraft({ ...draft, hazard: { ...draft.hazard, kind: e.target.value as Kind } })}>{KINDS.map(k => <option key={k} value={k}>{HAZARDS[k].flag}</option>)}</select></label>
+            <div className="row end"><button className="link" onClick={() => { setDraft(null); setMode('look') }}>Cancel</button><button className="btn" disabled={draft.reading} onClick={() => void keep()}>Add this flag</button></div>
+          </> : mode === 'place' ? <>
+            <div className="say"><h2>Click the thing that could burn</h2></div>
+            <p>Look for anything dry or wooden between the wall and the pink line.</p>
+            <div className="row end"><button className="link" onClick={() => setMode('look')}>Cancel</button></div>
+          </> : chosen && info ? <>
+            <div className="say"><h2>{info.title}</h2></div>
+            <div><p>{info.why} {info.fix}. {chosen.check === 'unsure' && <strong>Our second check wasn't sure about this one, so have a look yourself.</strong>}</p>
+              <div className="row"><button className="link" onClick={() => remove(chosen)}>Remove this flag</button><button className="link" onClick={() => { setMode('place'); setSelected(null) }}>Add another</button></div></div>
+            <div className="row end"><button className="btn" onClick={() => go('fixes')}>See what to fix first</button></div>
+          </> : <>
+            <div className="say"><h2>{side.hazards.length ? `${COUNT[side.hazards.length] ?? side.hazards.length} ${side.hazards.length === 1 ? 'thing' : 'things'} could catch here` : 'No flags yet'}</h2></div>
+            <div><p>{side.note ?? 'Pick a flag to see why it matters. The pink line is five feet from the wall.'}</p>
+              <div className="row"><button className="link" onClick={() => { setMode('place'); setSelected(null) }}>Add a flag</button><button className="link" onClick={() => setMode('adjust')}>Move the line</button>{removed?.side === side.id && <button className="link" onClick={undo}>Put back {lower(HAZARDS[removed.hazard.kind].flag)}</button>}</div></div>
+            <div className="row end"><button className="btn" disabled={!sides.some(s => s.hazards.length)} onClick={() => go('fixes')}>See what to fix first</button></div>
+          </>}
+        </section>
+      </main>}
+
+      {screen === 'fixes' && <main className="split">
+        <div className="list">
+          <h1>{ranked.length ? `Start with ${lower(HAZARDS[ranked[0].hazard.kind].noun)}` : 'Nothing to fix yet'}</h1>
+          <p>{ranked.length ? 'Longer lines started more fires in the simulation.' : 'Go back and add a flag first.'}</p>
+          <ol>{ranked.map(r => { const k = HAZARDS[r.hazard.kind]; return (
+            <li key={r.hazard.id}><button aria-pressed={current?.hazard.id === r.hazard.id} onClick={() => { setSelected(r.hazard.id); setAt(r.side) }}>
+              <span className="what"><strong>{k.fix}</strong><span>{sides.length > 1 ? `${sides[r.side].name}. ${k.how}` : k.how}</span></span><span className="time">{k.time}</span>
+              <span className="bar"><span style={{ width: `${Math.max(1.5, r.share * 100)}%` }} /></span></button></li>) })}</ol>
+          {ranked.length > 0 && <div className="row foot"><button className="btn" onClick={() => { setAt(current.side); go('replay') }}>Watch the embers</button><button className="link" onClick={() => print()}>Print the list</button></div>}
         </div>
-      </header>
+        {current && <Stage key={sides[current.side].id} side={sides[current.side]} scene={sceneFor(sides[current.side])} only={current.ids} selected={current.hazard.id} zoom focus={current.hazard.box} />}
+      </main>}
 
-      <CallPanel
-        scenario={scenario} scenarioId={scenarioId} onScenario={pickScenario} building={building} lines={lines} analysis={view} seen={seen}
-        hideAnswers={!revealed} focusLine={focusLine} stages={stages} error={error} onRetry={() => setAttempt(n => n + 1)}
-        more={scenario ? scenario.updates.length - heard : 0}
-        onMore={() => { resetView(); setHeard(h => h + 1) }}
-        custom={custom} onCustom={setCustom} aiReady={ai.ready} canTranscribe={ai.transcribe}
-        onRun={() => { resetView(); setCustomLines(parseTyped(custom.text)) }}
-      />
+      {screen === 'replay' && side && scene && <main><ReplayScreen key={side.id} side={side} scene={scene} fixed={fixed} onFixed={setFixed} /></main>}
 
-      <main>
-        {stageView === 'map' && !walking ? (
-          <CountyMap scenarioId={scenarioId} onSelectScenario={pickScenario} onOpen3D={() => setStageView('3d')} />
-        ) : (
-          <Scene building={building} facts={view?.facts ?? []} route={route} selectedEntry={revealed ? chosen?.openingId ?? null : entryId}
-            onSelectEntry={setEntryId} floor={floor} showReports={showReports} walk={walking ? walk : null} />
-        )}
-        {!walking && (
-          <div className="tools">
-            <div className="seg" role="group" aria-label="View">
-              <button aria-pressed={stageView === '3d'} onClick={() => setStageView('3d')}>3D building</button>
-              <button aria-pressed={stageView === 'map'} onClick={() => setStageView('map')}>Forsyth map</button>
-            </div>
-            {stageView === '3d' && floors.length > 1 && (
-              <div className="seg" role="group" aria-label="Floor">
-                <button aria-pressed={floor === 'all'} onClick={() => setFloor('all')}>All</button>
-                {floors.map((f, i) => <button key={f} aria-pressed={floor === f} onClick={() => setFloor(f)}>{i === 0 ? 'Floor 1' : `Floor ${i + 1}`}</button>)}
-              </div>
-            )}
-            {stageView === '3d' && route && <button className="btn walk-cta" onClick={startWalk}>Walk the route →</button>}
-          </div>
-        )}
-        {!walking && stageView === '3d' && (
-          <div className="legend" aria-label="3D model legend">
-            <span><i style={{ background: '#c23f16' }} />Fire</span>
-            <span><i style={{ background: '#59626a' }} />Smoke</span>
-            <span><i style={{ background: '#776700' }} />Gas</span>
-            <span><i style={{ background: '#0b6f61' }} />Needs help</span>
-            <span><i style={{ background: '#a3123a' }} />Threat</span>
-            <span><i style={{ background: '#1f4fd8' }} />Route</span>
-            <em className="legend-tip">Drag to orbit · Scroll to zoom</em>
-          </div>
-        )}
-        {walking && (
-          <div className="walkbar">
-            <div className="where" aria-live="polite">
-              <strong>{room?.name ?? 'Outside'}</strong>
-              {roomReports.length > 0 && <span>{roomReports.map(f => f.label).join('. ')}</span>}
-            </div>
-            <div className="row">
-              <button className="btn" onClick={() => { if (walk >= 1) setWalk(0); setPlaying(p => !p || walk >= 1) }}>{playing ? 'Pause' : walk >= 1 ? 'Again' : 'Play'}</button>
-              <input type="range" min={0} max={1} step={0.005} value={walk} aria-label="Position on the route" onChange={e => { setPlaying(false); setWalk(Number(e.target.value)) }} />
-              <button className="btn quiet" onClick={() => { setWalk(null); setPlaying(false) }}>Back to the model</button>
-            </div>
-          </div>
-        )}
-      </main>
-
-      <PlanPanel
-        building={building} analysis={view} revealed={revealed} guess={guess} empty={!lines.length}
-        doors={building.openings.filter(isExterior)} entryId={revealed ? chosen?.openingId ?? null : entryId} onEntry={setEntryId}
-        onGuess={(code: DecisionCode) => { setGuess({ code, entryId }); setEntryId(null) }}
-        onSkip={() => setPractice(false)}
-        onPractice={() => { setPractice(true); setGuess(null); setWalk(null); setPlaying(false) }}
-        targetId={targetId} onTarget={id => { setTargetId(id); setEntryId(null) }}
-        wayOut={wayOut} onWayOut={v => { setWayOut(v); setEntryId(null) }} chosen={chosen} options={options}
-        onSource={setFocusLine} floorName={id => (floors.length > 1 && roomById(building, id)?.floor !== floors[0] ? 'upstairs' : '')}
-      />
-      <GuideModal
-        open={guideOpen}
-        onClose={() => setGuideOpen(false)}
-        onJump={action => {
-          if (action === 'map') {
-            setStageView('map')
-          } else if (action === 'food-drive') {
-            pickScenario('food-drive')
-            setStageView('3d')
-          } else {
-            pickScenario('custom')
-            setStageView('3d')
-          }
-        }}
-      />
+      <dialog ref={about} className="about" onClick={e => { if (e.target === about.current) about.current?.close() }}>
+        <h2>How it works</h2>
+        <p>Most homes lost to wildfire are lit by embers, not by the front of the fire. What sits in the first five feet around the walls decides a lot.</p>
+        <p>One vision model finds things that could burn. A second model, running in your browser, looks at each one without being told the answer. You can remove or add flags yourself.</p>
+        <p>From the corners of one wall we work out distances in feet, then blow {(20000).toLocaleString()} simulated embers at the house from five directions and count which things they light.</p>
+        <p><strong>This ranks what to fix first. It can't tell you whether your house would survive.</strong> How easily each material catches is our estimate. Distances assume flat ground and an eight-foot wall. For an inspection, ask your local fire department.</p>
+        <p><strong>Models &amp; libraries:</strong> Groq (Qwen 3.8 27B), CLIP ViT-B/32, SlimSAM, Depth Anything V2, three.js, Draco, and Open-Meteo live wind. The example house is a 3D model we built in Blender.</p>
+        <p><a href="https://gatrees.org/fire-prevention-suppression/firewise-usa/" target="_blank" rel="noreferrer">Georgia Forestry Commission: Firewise</a> · <a href="https://www.fire.ca.gov/dspace" target="_blank" rel="noreferrer">CAL FIRE on defensible space</a></p>
+        <button className="btn" onClick={() => about.current?.close()}>Close</button>
+      </dialog>
     </div>
   )
 }

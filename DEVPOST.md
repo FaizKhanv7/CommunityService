@@ -44,7 +44,7 @@ We built **First Five Feet** so anyone can snap a phone photo of their home, see
 ---
 
 ## How We Built It (Required Disclosures)
-- **3D & Frontend:** React 19, TypeScript, Vite, Three.js (MIT), Google Draco decoder (Apache 2.0), Archivo font
+- **3D & Frontend:** React 19, TypeScript, Vite, Three.js (MIT), Google Draco decoder (Apache 2.0), Archivo and Libre Caslon Text fonts
 - **Blender Example Model:** `blender/house.py` generates `house.glb`, depth map, hazard masks, and rendered preview
 - **AI / Vision Models:**
   - **Groq API:** `Qwen 3.8 27B` for photo hazard detection (photo is kept only in memory, never saved; malformed outputs dropped)
@@ -78,7 +78,7 @@ We built **First Five Feet** so anyone can snap a phone photo of their home, see
 ---
 
 ## Submission Checklist
-- [x] `first-five-feet/` runs cleanly at `http://localhost:5174` with Groq photo reader enabled
+- [x] The app runs cleanly at `http://localhost:5174` with Groq photo reader enabled
 - [x] Zero API keys committed (`.env` files are gitignored)
 - [x] All libraries, APIs, and AI models explicitly disclosed
 - [ ] Record 2-minute demo video and upload (YouTube/Loom)
