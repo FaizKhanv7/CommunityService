@@ -332,23 +332,83 @@ b = Build('fix_fence', metal); STEEL = rgb('8d959a')
 for x in np.arange(L + 0.1, L + 5.2, 0.5): b.quads([[(x, 1.86, 0.1), (x + 0.2, 1.86, 0.1), (x + 0.2, 1.86, 6.3), (x, 1.86, 6.3)], [(x + 0.2, 1.86, 0.1), (x + 0.28, 1.95, 0.1), (x + 0.28, 1.95, 6.3), (x + 0.2, 1.86, 6.3)], [(x + 0.28, 1.95, 0.1), (x + 0.44, 1.95, 0.1), (x + 0.44, 1.95, 6.3), (x + 0.28, 1.95, 6.3)], [(x + 0.44, 1.95, 0.1), (x + 0.5, 1.86, 0.1), (x + 0.5, 1.86, 6.3), (x + 0.44, 1.95, 6.3)]], STEEL)
 b.box((L + 0.05, 1.8, 6.2), (L + 5.3, 2.0, 6.45), STEEL * 0.8); b.box((L + 0.05, 1.8, 0), (L + 5.3, 2.0, 0.2), STEEL * 0.8); [b.box((x, 1.8, 0), (x + 0.2, 2.0, 6.5), STEEL * 0.8) for x in (L + 0.05, L + 5.15)]; b.done()
 
-def logs(name, ox, oy, part):
+BODIES = []
+def body(kind, names, lo, hi, **more): BODIES.append(dict(kind=kind, names=names, lo=[round(float(v), 3) for v in lo], hi=[round(float(v), 3) for v in hi], **more))
+def logs(name, ox, oy, part, loose=False):
+    """A stack of firewood. `loose` makes every log its own object, so the stack can fall apart."""
     r = np.random.default_rng(5); b = Build(name, matte, part)
+    def piece(k, p, q, rad):
+        nonlocal b
+        if loose: b.name = k; b.done(); b = Build(name, matte, part); body('firewood', [k], p, q, r=round(float(rad), 3))
     for row in range(5):
         for i in range(3):
             rad = 0.27 + 0.05 * r.random(); x = ox + 0.35 + i * 0.64 + (row % 2) * 0.12 + r.normal() * 0.03; zz = 0.28 + row * 0.53; y0, y1 = oy + r.normal() * 0.09, oy + 1.55 + r.normal() * 0.09
             cut = rgb('a58260') * (0.6 + 0.5 * r.random()); bark = rgb('57463a') * (0.7 + 0.6 * r.random()); tube((x, y0, zz), (x + r.normal() * 0.03, y1, zz + r.normal() * 0.02), rad, rad * (0.9 + 0.15 * r.random()), 11, bark, b, cut); tube((x, y0 - 0.004, zz), (x, y0 - 0.002, zz), rad * 0.45, rad * 0.45, 9, cut * 0.75, b, cut * 0.75)
-    tube((ox - 0.12, oy + 0.35, 0), (ox + 0.05, oy + 0.6, 2.3), 0.13, 0.11, 8, rgb('57463a'), b, rgb('a37b52')); tube((ox + 2.55, oy + 0.3, 0), (ox + 1.95, oy + 0.7, 2.5), 0.14, 0.11, 8, rgb('57463a'), b, rgb('a37b52')); b.done()
-logs('firewood', L + 0.35, -0.3, 3); logs('fix_firewood', 2, -34, 0)
+            piece(f'log_{row}{i}', (x, y0, zz), (x, y1, zz), rad)
+    for k, p, q, rad in (('stake_0', (ox - 0.12, oy + 0.35, 0), (ox + 0.05, oy + 0.6, 2.3), 0.13), ('stake_1', (ox + 2.55, oy + 0.3, 0), (ox + 1.95, oy + 0.7, 2.5), 0.14)):
+        tube(p, q, rad, 0.11, 8, rgb('57463a'), b, rgb('a37b52')); piece(k, p, q, rad)
+    if not loose: b.done()
+logs('firewood', L + 0.35, -0.3, 3, True); logs('fix_firewood', 2, -34, 0)
+body('fence', ['fence_near'], (L + 0.1, 1.72, 0), (L + 5.3, 1.98, 6.5))
+
+# ---------- bins, a porch chair and pots ----------
+HULLS = []
+def frustum(b, x, y, z0, z1, lo, hi, c, floor=True, lid=True):
+    """A box that gets wider or narrower on the way up. `lo` and `hi` are half sizes."""
+    q = lambda h, z: [(x - h[0], y - h[1], z), (x + h[0], y - h[1], z), (x + h[0], y + h[1], z), (x - h[0], y + h[1], z)]; A_, B_ = q(lo, z0), q(hi, z1); P = [[A_[i], A_[(i + 1) % 4], B_[(i + 1) % 4], B_[i]] for i in range(4)]
+    if lid: P.append(B_)
+    if floor: P.append(A_[::-1])
+    b.quads(P, c)
+CART = rgb('33463c'); x, y = L + 4.1, 0.55; b = Build('bin_cart', paint, 6)
+frustum(b, x, y, 0.22, 3.15, (0.72, 0.8), (0.92, 1.04), CART); frustum(b, x, y, 3.05, 3.2, (0.98, 1.1), (0.98, 1.1), CART * 1.15)
+frustum(b, x, y - 0.03, 3.2, 3.36, (1.0, 1.14), (0.95, 1.08), CART * 1.3); frustum(b, x, y - 0.05, 3.36, 3.48, (0.95, 1.08), (0.55, 0.65), CART * 1.35)
+for k in (-0.45, 0, 0.45): b.quads([[(x + k * 0.8 - 0.05, y - 0.86, 0.5), (x + k * 0.8 + 0.05, y - 0.86, 0.5), (x + k + 0.05, y - 1.05, 2.8), (x + k - 0.05, y - 1.05, 2.8)]], CART * 1.4)
+b.quads([[(x - 0.36, y - 1.0, 1.95), (x + 0.36, y - 1.0, 1.95), (x + 0.36, y - 1.045, 2.4), (x - 0.36, y - 1.045, 2.4)]], rgb('c9cdc4'))
+tube((x - 0.85, y + 1.18, 3.1), (x + 0.85, y + 1.18, 3.1), 0.05, 0.05, 8, CART * 0.8, b, CART); [tube((x + k, y + 0.72, 0.42), (x + k + 0.2, y + 0.72, 0.42), 0.42, 0.42, 18, rgb('1e1f20'), b, rgb('2c2d2f')) for k in (-0.98, 0.78)]
+b.done(); body('bins', ['bin_cart'], (x - 0.98, y - 1.1, 0), (x + 0.98, y + 1.1, 3.48), lbs=48)
+TUB = rgb('3f5f78'); x, y = L + 3.75, -2.05; b = Build('bin_tub', paint, 6); r = np.random.default_rng(8)
+frustum(b, x, y, 0.02, 1.12, (0.68, 0.48), (0.86, 0.62), TUB, lid=False); frustum(b, x, y, 0.06, 1.1, (0.64, 0.44), (0.8, 0.56), TUB * 0.55, lid=False); frustum(b, x, y, 1.05, 1.18, (0.92, 0.68), (0.92, 0.68), TUB * 1.2, floor=False, lid=False); b.quads([[(x - 0.92, y + s_ * 0.68, 1.18), (x + 0.92, y + s_ * 0.68, 1.18), (x + 0.92, y + s_ * 0.56, 1.18), (x - 0.92, y + s_ * 0.56, 1.18)] for s_ in (-1, 1)] + [[(x + s_ * 0.92, y - 0.68, 1.18), (x + s_ * 0.92, y + 0.68, 1.18), (x + s_ * 0.8, y + 0.68, 1.18), (x + s_ * 0.8, y - 0.68, 1.18)] for s_ in (-1, 1)], TUB * 1.25)
+for i in range(6):
+    k = -0.42 + i * 0.16; h = 1.35 + 0.6 * r.random(); w = 0.3 + 0.18 * r.random(); a = r.normal() * 0.07; m = r.normal() * 0.18; q = lambda d: [(x + m - w, y + k + d, 0.3), (x + m + w, y + k + d, 0.3), (x + m + w + a, y + k + a + d, h), (x + m - w + a, y + k + a + d, h)]; e, g_ = q(0), q(0.05)
+    b.quads([e, g_, [e[3], e[2], g_[2], g_[3]], [e[1], g_[1], g_[2], e[2]], [e[0], g_[0], g_[3], e[3]]], rgb('b08a5c') * (0.75 + 0.5 * r.random()))
+b.done(); body('bins', ['bin_tub'], (x - 0.92, y - 0.68, 0), (x + 0.92, y + 0.68, 1.3), lbs=9)
+
+CX, CY, CZ = -5.75, 2.0, 0.34; b = Build('chair', wood, 7); TEAK = rgb('9a6d45'); up = lambda *v: (CX + v[0], CY + v[1], CZ + v[2])
+for sx in (-1.08, 0.94):
+    b.box(up(sx, -1.0, 0), up(sx + 0.14, -0.82, 1.75), TEAK, 0.4, 2); b.box(up(sx, 0.78, 0), up(sx + 0.14, 0.96, 1.75), TEAK, 0.4, 2); b.box(up(sx - 0.08, -1.15, 1.75), up(sx + 0.22, 1.05, 1.85), TEAK * 1.1, 0.4, 1); b.box(up(sx + 0.02, -0.9, 0.95), up(sx + 0.12, 0.9, 1.15), TEAK * 0.9, 0.4, 1)
+for k in np.arange(-0.92, 0.9, 0.31): b.box(up(-0.95, k, 1.08), up(0.95, k + 0.26, 1.16), TEAK, 0.4, 0)
+back = lambda u, h, d: up(u, 0.72 + h * 0.3 + d, 1.1 + h)
+for u in np.arange(-0.95, 0.9, 0.32): b.quads([[back(u, 0, d), back(u + 0.26, 0, d), back(u + 0.26, 1.75, d), back(u, 1.75, d)] for d in (0, 0.08)] + [[back(u, 1.75, 0), back(u + 0.26, 1.75, 0), back(u + 0.26, 1.75, 0.08), back(u, 1.75, 0.08)]], TEAK, [[(0, 0), (0, 0.1), (0.7, 0.1), (0.7, 0)]] * 3)
+b.quads([[back(-1.0, 1.7, -0.03), back(1.0, 1.7, -0.03), back(1.0, 1.95, -0.03), back(-1.0, 1.95, -0.03)], [back(-1.0, 1.7, 0.1), back(1.0, 1.7, 0.1), back(1.0, 1.95, 0.1), back(-1.0, 1.95, 0.1)], [back(-1.0, 1.95, -0.03), back(1.0, 1.95, -0.03), back(1.0, 1.95, 0.1), back(-1.0, 1.95, 0.1)]], TEAK * 1.1)
+b.done()
+def pillow(b, at, w, d, h, c, n=9):
+    """A soft square cushion. `at` turns (across, along, up) into a position."""
+    g = np.linspace(-1, 1, n); f = lambda u, v: (1 - abs(u) ** 5) ** 0.5 * (1 - abs(v) ** 5) ** 0.5
+    for s_ in (-1, 1): b.quads([[at(u * w, v * d, h / 2 + s_ * h / 2 * f(u, v)) for u, v in ((g[i], g[j]), (g[i + 1], g[j]), (g[i + 1], g[j + 1]), (g[i], g[j + 1]))] for i in range(n - 1) for j in range(n - 1)], c)
+b = Build('chair_cushion', matte, 7); CUSH = rgb('c8553d'); pillow(b, lambda u, v, h: up(u, v - 0.1, 1.17 + h), 0.9, 0.86, 0.36, CUSH); pillow(b, lambda u, v, h: up(u, 0.68 + (v + 0.8) * 0.3 - h, 1.62 + v), 0.88, 0.72, 0.3, CUSH * 1.08); b.done(True)
+body('furniture', ['chair', 'chair_cushion'], (CX - 1.16, CY - 1.15, CZ), (CX + 1.16, CY + 1.4, CZ + 3.05), lbs=24)
+
+def pot(name, x, y, rad, tall, plant, kind):
+    b = Build(name, matte, 8); clay = rgb('b4674a'); prof = [(0.0, 0.0), (0.66, 0.0), (0.92, 0.82), (1.02, 0.82), (1.04, 1.0), (0.9, 1.0), (0.86, 0.9)]
+    a = np.arange(22) / 22 * 2 * math.pi; ring = lambda p: np.stack([x + np.cos(a) * p[0] * rad, y + np.sin(a) * p[0] * rad, np.full(22, 0.03 + p[1] * tall)], 1)
+    for p, q in zip(prof[:-1], prof[1:]): A_, B_ = ring(p), ring(q); b.quads(np.stack([A_, np.roll(A_, -1, 0), np.roll(B_, -1, 0), B_], 1), shade(clay, 22, 0.08, 0.02))
+    S = ring((0.88, 0.9)); b.tris(np.stack([S, np.roll(S, -1, 0), np.broadcast_to((x, y, 0.03 + 0.92 * tall), S.shape)], 1), rgb('3b2b20')); b.done()
+    b = Build(name + '_leaf', leaf, 8); r = np.random.default_rng(len(name) + int(rad * 100)); n = 1500 if kind == 'round' else 620; base = np.array((x, y, tall * 0.92))
+    if kind == 'round':
+        d = unit(r.normal(size=(n, 3))); d[:, 2] = np.abs(d[:, 2]); p = base + d * (r.random(n) ** 0.45)[:, None] * (rad * 1.35, rad * 1.35, plant); u = unit(d + r.normal(size=(n, 3)) * 0.7); v = cards(p, u, unit(np.cross(u, r.normal(size=(n, 3)))), 0.17 + 0.14 * r.random(n), 0.08 + 0.07 * r.random(n), 0.2); c = shade(rgb('5c7a3f'), n, 0.35, 0.07) * (0.35 + 0.8 * r.random((n, 1)))
+        w = r.random(n) < 0.12; c[w] = shade(rgb('d8a6b8'), w.sum(), 0.2)
+    else:
+        a = r.random(n) * 2 * math.pi; o = r.random(n) ** 0.7; d = unit(np.stack([np.cos(a) * o * 0.75, np.sin(a) * o * 0.75, np.ones(n)], -1)); l = plant * (0.6 + 0.5 * r.random(n)); p = base + np.stack([np.cos(a) * o * rad * 0.6, np.sin(a) * o * rad * 0.6, 0 * a], -1) + d * l[:, None] / 2; v = cards(p, d, unit(np.cross(d, r.normal(size=(n, 3)))), l, np.full(n, 0.045), 0.7); c = shade(rgb('7d8c5a'), n, 0.3, 0.06)
+    b.quads(v, c); b.done(); HULLS.append((np.array((x, y, tall * 0.95 + plant * 0.45)), np.array((rad * 1.2, rad * 1.2, plant * 0.62)), 8)); body('pots', [name, name + '_leaf'], (x - rad, y - rad, 0), (x + rad, y + rad, tall), top=round(tall + plant, 2), lbs=round(95 * math.pi * (0.8 * rad) ** 2 * tall * 0.8))
+pot('pot_a', -0.05, -3.5, 0.66, 1.25, 1.55, 'round'); pot('pot_b', -0.1, -5.15, 0.48, 0.92, 1.35, 'grass')
 
 # ---------- shrubs ----------
 print('plants')
-HULLS = []
 SHRUBS = [('shrub_a', 6.4, -2.7, 3.15, 4.5), ('shrub_b', 19.8, -2.95, 3.75, 4.35), ('shrub_c', 27.6, -2.4, 2.1, 3.9), ('shrub_d', -8.8, -1.9, 2.4, 3.7)]
 def shrub(name, x, y, rad, tall, kind):
     b = Build(name, leaf, 4); k = {'a': (9000, 0.2, 0.12), 'b': (17000, 0.36, 0.045), 'c': (3600, 0.2, 0.1), 'd': (6000, 0.19, 0.11)}[kind]; n, ln, wd = k
     lobes = sphere(16 if kind != 'c' else 11); lobes[:, 2] = np.abs(lobes[:, 2]) * 0.95 + 0.02; mid = np.array((x, y, tall * 0.42)); size = np.array((rad, rad * 0.86, tall * 0.56)); lc = mid + lobes * size * 0.58; lr = (0.4 + 0.22 * R.random(len(lobes))) * (1 if kind != 'c' else 0.75)
-    HULLS.extend((c_, r_ * size * 0.8) for c_, r_ in zip(lc, lr))
+    HULLS.extend((c_, r_ * size * 0.8, 4) for c_, r_ in zip(lc, lr))
     i = R.integers(0, len(lobes), n); d = sphere(n); q = R.random(n) ** 0.4; p = lc[i] + d * (lr[i] * q)[:, None] * size; p[:, 2] = np.abs(p[:, 2]) + 0.08
     if kind == 'b': up = unit((p - (x, y, 0.1)) * (1, 1, 1.5) + R.normal(size=(n, 3)) * 0.55)
     else: up = unit(d * 0.7 + R.normal(size=(n, 3)) * 0.8 + (0, 0, 0.35))
@@ -377,8 +437,12 @@ t.links.new(geo.outputs['Generated'], sep.inputs[0]); t.links.new(geo.outputs['G
 ramp.color_ramp.elements[0].position = 0.08; ramp.color_ramp.elements[0].color = (0.62, 0.66, 0.7, 1); ramp.color_ramp.elements[1].position = 0.7; ramp.color_ramp.elements[1].color = (0.36, 0.43, 0.52, 1); bg.inputs[1].default_value = 1.15
 sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 1.5; sun.angle = 0.35; sun.color = (1, 0.94, 0.85); so = bpy.data.objects.new('sun', sun); so.rotation_euler = (math.radians(48), 0, math.radians(38)); scene.collection.objects.link(so)
 scene.render.engine = 'CYCLES'; pr = bpy.context.preferences.addons['cycles'].preferences
-try: pr.compute_device_type = 'METAL'; pr.get_devices(); [setattr(d, 'use', True) for d in pr.devices]; scene.cycles.device = 'GPU'
-except Exception as e: print('no gpu', e)
+# Apple, then Nvidia. Whatever this computer has.
+for maker in ('METAL', 'OPTIX', 'CUDA'):
+    try:
+        pr.compute_device_type = maker; pr.get_devices(); mine = [d for d in pr.devices if d.type == maker]
+        if mine: [setattr(d, 'use', d.type == maker) for d in pr.devices]; scene.cycles.device = 'GPU'; print('drawing with', maker, mine[0].name); break
+    except TypeError: pass
 scene.view_settings.view_transform = 'AgX'; scene.view_settings.look = 'AgX - Medium High Contrast' if MODE != 'none' else 'None'; scene.view_settings.exposure = 0.95
 hide = lambda name, off: setattr(bpy.data.objects[name], 'hide_render', off)
 for o in scene.objects:
@@ -396,10 +460,10 @@ def measure(w=720, h=480):
     V, Fs, what, base = [], [], [], 0; M = np.array(PLACE)
     def put(v, faces, part, kind): nonlocal base; V.append(v); Fs.extend([[i + base for i in f] for f in faces]); what.extend([(part, kind)] * len(faces)); base += len(v)
     for o in scene.objects:
-        if o.type != 'MESH' or o.name.startswith(('fix_', 'grass', 'shrub_', 'pine', 'oaks')): continue
+        if o.type != 'MESH' or o.name.startswith(('fix_', 'grass', 'shrub_', 'pine', 'oaks')) or o.name.endswith('_leaf'): continue
         me = o.data; v = np.zeros(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', v); put(v.reshape(-1, 3), [list(p.vertices) for p in me.polygons], o['part'], o.name)
     t, u = np.meshgrid(np.linspace(0, math.pi, 9), np.linspace(0, 2 * math.pi, 15)[:-1], indexing='ij'); ball = np.stack([np.sin(t) * np.cos(u), np.sin(t) * np.sin(u), np.cos(t)], -1).reshape(-1, 3); bf = [[i * 14 + j, i * 14 + (j + 1) % 14, (i + 1) * 14 + (j + 1) % 14, (i + 1) * 14 + j] for i in range(8) for j in range(14)]
-    for c, r in HULLS: put(np.maximum(ball * r + c, (-1e9, -1e9, 0)), bf, 4, 'shrub')
+    for c, r, part in HULLS: put(np.maximum(ball * r + c, (-1e9, -1e9, 0)), bf, part, 'shrub')
     V = np.concatenate(V) @ M[:3, :3].T + M[:3, 3]; tree = BVHTree.FromPolygons([tuple(v) for v in V.tolist()], Fs); Z = np.full((h, w), 1e4); I = np.zeros((h, w), np.uint8); inv = PLACE.inverted(); t0 = time.time()
     for j in range(h):
         for i in range(w):
@@ -413,10 +477,11 @@ def measure(w=720, h=480):
 if MODE == 'measure':
     Z, I = measure(); h, w = Z.shape; near = Z.min(); d = np.clip(65535 * near / Z, 1, 65535).astype(np.uint16)
     np.concatenate([np.array([w, h, 0, 0], np.uint16), d.ravel()]).tofile(os.path.join(OUT, 'depth.bin')); out = {'w': w, 'h': h}
-    for part, name in enumerate(['mulch', 'needles', 'firewood', 'shrub', 'fence'], 1):
+    for part, name in enumerate(['mulch', 'needles', 'firewood', 'shrub', 'fence', 'bins', 'furniture', 'pots'], 1):
         m = (I == part).ravel(); at = np.flatnonzero(np.diff(m.astype(np.int8))) + 1; runs = np.diff(np.concatenate([[0], at, [m.size]])).tolist(); out[name] = [0] + runs if m[0] else runs
         ys, xs_ = np.nonzero(I == part); print(name, round(m.mean() * 100, 1), '% of the photo, box', [round(float(v), 3) for v in (xs_.min() / w, ys.min() / h, xs_.max() / w, ys.max() / h)])
     json.dump(out, open(os.path.join(OUT, 'masks.json'), 'w'), separators=(',', ':'))
+    json.dump(BODIES, open(os.path.join(ROOT, 'shared', 'bodies.json'), 'w'), separators=(',', ':'))
 
 if MODE == 'picture': shoot(os.path.join(OUT, 'house.jpg'), 1536, 96)
 
@@ -430,14 +495,14 @@ if MODE == 'model':
     # Blender bakes into whichever colour layer it likes, so leave it only one to choose from.
     for o in meshes: c = np.zeros(len(o.data.vertices) * 4, np.float32); o.data.color_attributes['Tint'].data.foreach_get('color', c); tints[o.name] = c.reshape(-1, 4); o.data.color_attributes.remove(o.data.color_attributes['Tint']); o.data.color_attributes.active_color_index = 0; o.data.color_attributes.render_color_index = 0
     # What stays is shaded without the things that get cleared away, or their shade would stay behind on the wall.
-    goes = lambda o: o.name in ('mulch', 'mulch_bed', 'needles', 'needles_drift', 'firewood', 'fence_near') or o.name.startswith('shrub')
+    goes = lambda o: o.name in ('mulch', 'mulch_bed', 'needles', 'needles_drift', 'fence_near') or o.name.startswith(('shrub', 'log_', 'stake_', 'bin_', 'chair', 'pot_'))
     old = [o for o in meshes if not o.name.startswith('fix_') and o.name not in skip]; cleared = [o.name for o in meshes if goes(o)]
     soften([o for o in old if not goes(o)], cleared); soften([o for o in old if goes(o)], [])
     soften([o for o in meshes if o.name.startswith('fix_')], cleared); print('took', round(time.time() - t0), 's')
     for o in meshes:
         n = len(o.data.vertices); a, c = np.zeros(n * 4, np.float32), tints[o.name]; o.data.color_attributes['AO'].data.foreach_get('color', a); a = a.reshape(-1, 4); o.data.color_attributes.new('Tint', 'FLOAT_COLOR', 'POINT')
         # Thin loose pieces block their own view of the sky, and the leaves are already darker inside.
-        keep = 1 if o.name in skip or o.name in ('glass', 'mulch', 'fix_mulch', 'needles', 'grass') or o.name.startswith('shrub') else 0.6 if o.name in ('trim', 'firewood', 'fix_firewood', 'fix_fence', 'spouts', 'vents', 'pine', 'needles_drift', 'mulch_bed', 'fix_mulch_bed') else 0.15
+        keep = 1 if o.name in skip or o.name in ('glass', 'mulch', 'fix_mulch', 'needles', 'grass') or o.name.startswith('shrub') or o.name.endswith('_leaf') else 0.6 if o.name.startswith(('log_', 'stake_', 'bin_', 'chair', 'pot_')) or o.name in ('trim', 'fix_firewood', 'fix_fence', 'spouts', 'vents', 'pine', 'needles_drift', 'mulch_bed', 'fix_mulch_bed') else 0.15
         c[:, :3] *= keep + (1 - keep) * np.clip(a[:, :1] * 1.08, 0, 1)
         o.data.color_attributes['Tint'].data.foreach_set('color', c.ravel()); o.data.color_attributes.remove(o.data.color_attributes['AO']); o.data.color_attributes.active_color = o.data.color_attributes['Tint']; o.hide_render = False; print(o.name, 'sees', round(float(a[:, 0].mean()), 2), end='; ')
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'house.blend'), compress=True)

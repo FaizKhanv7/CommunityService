@@ -5,7 +5,7 @@ import { dice, type Scene } from './scene.ts'
 /** How fast it creeps, in cells per second, and how tall the flames get, in feet. Our estimates. */
 const BURN: Record<Kind, { creep: number; flame: number }> = {
   mulch: { creep: 5.4, flame: 0.9 }, needles: { creep: 9, flame: 1.3 }, firewood: { creep: 3.6, flame: 2.6 }, shrub: { creep: 6.3, flame: 3.6 }, fence: { creep: 4.5, flame: 3 },
-  leaves: { creep: 10.8, flame: 1.2 }, deck: { creep: 3.6, flame: 2 }, furniture: { creep: 5.4, flame: 2.6 }, bins: { creep: 4.5, flame: 3 }, tree: { creep: 5.4, flame: 3.6 }, vent: { creep: 3.6, flame: 0.8 },
+  leaves: { creep: 10.8, flame: 1.2 }, deck: { creep: 3.6, flame: 2 }, furniture: { creep: 5.4, flame: 2.6 }, bins: { creep: 4.5, flame: 3 }, tree: { creep: 5.4, flame: 3.6 }, vent: { creep: 3.6, flame: 0.8 }, pots: { creep: 5.4, flame: 1.4 },
 }
 /** This many separate starts counts as "caught". One stray spark often dies out. */
 const CAUGHT = 3

@@ -1,6 +1,6 @@
 /** What the app looks for, why it matters, and how to fix it. */
 
-export const KINDS = ['mulch', 'needles', 'firewood', 'shrub', 'fence', 'leaves', 'deck', 'furniture', 'bins', 'tree', 'vent'] as const
+export const KINDS = ['mulch', 'needles', 'firewood', 'shrub', 'fence', 'leaves', 'deck', 'furniture', 'bins', 'tree', 'vent', 'pots'] as const
 export type Kind = (typeof KINDS)[number]
 
 export interface KindInfo {
@@ -65,12 +65,12 @@ export const HAZARDS: Record<Kind, KindInfo> = {
   furniture: {
     flag: 'Furniture', title: 'Outdoor furniture by the wall', noun: 'The furniture',
     why: 'Cushions and doormats catch embers and burn against the wall.',
-    fix: 'Keep the cushions and mats indoors', how: 'At least when fire weather is forecast', time: 'Ten minutes', done: 'Cushions inside', holds: 0.6, lights: 0.2,
+    fix: 'Bring the furniture inside', how: 'Cushions and mats too, whenever bad weather is forecast', time: 'Ten minutes', done: 'Furniture inside', holds: 0.6, lights: 0.2,
   },
   bins: {
     flag: 'Bins', title: 'Bins and boxes by the wall', noun: 'The bins',
     why: 'Plastic and cardboard burn hot and give off thick smoke next to the house.',
-    fix: 'Move the bins away from the house', how: 'Past the pink line', time: 'Ten minutes', done: 'Bins moved', holds: 0.35, lights: 0.12,
+    fix: 'Move the bins away from the house', how: 'Past the pink line, strapped to a post', time: 'Ten minutes', done: 'Bins moved', holds: 0.35, lights: 0.12,
   },
   tree: {
     flag: 'Branches', title: 'Branches over the house', noun: 'The branches',
@@ -81,6 +81,11 @@ export const HAZARDS: Record<Kind, KindInfo> = {
     flag: 'Open vent', title: 'A vent embers can enter', noun: 'The vent',
     why: 'Wind pushes embers through wide mesh and into the attic or crawl space.',
     fix: 'Cover the vent with fine metal mesh', how: '1/8 inch or finer', time: 'An hour', done: 'Vent screened', holds: 0.9, lights: 0.2,
+  },
+  pots: {
+    flag: 'Pots', title: 'Pots beside the door', noun: 'The pots',
+    why: 'Dried-out plants catch embers, and plastic pots melt and burn.',
+    fix: 'Move the pots away from the door', how: 'Group the heavy ones low down, past the pink line', time: 'Ten minutes', done: 'Pots moved', holds: 0.4, lights: 0.07,
   },
 }
 

@@ -1,11 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { fromSquare, parseReply } from '../server/groq.ts'
+import { breaks, DANGERS, DANGER, HARM, type Storms } from '../shared/dangers.ts'
 import { tally } from '../shared/embers.ts'
-import { EXAMPLE_HAZARDS as H, EXAMPLE_WALL, unpackDepth, unpackMasks } from '../shared/example.ts'
+import { EXAMPLE_BLOCKS, EXAMPLE_BUSHES, EXAMPLE_HAZARDS as H, EXAMPLE_PIECES, EXAMPLE_WALL, unpackDepth, unpackMasks } from '../shared/example.ts'
 import { Fire } from '../shared/fire.ts'
 import { cameraFrom, footingOf, fromHouse, offsetLine, onGround, toPhoto, toWorld, type Wall } from '../shared/geometry.ts'
+import { KINDS } from '../shared/hazards.ts'
 import { buildScene, rulerFrom } from '../shared/scene.ts'
+import { piecesOf, blocksOf, sizeOf, Storm, turn } from '../shared/storm.ts'
+import { rank, rate } from '../src/rank.ts'
 
 const depth = unpackDepth(new Uint8Array(readFileSync('public/example/depth.bin')).buffer)
 const masks = unpackMasks(JSON.parse(readFileSync('public/example/masks.json', 'utf8')))
@@ -96,4 +100,40 @@ describe('the photo reader', () => {
     expect(wide.wall!.bottomLeft[1]).toBeCloseTo(Math.min(1, r.wall!.bottomLeft[1] * 1.5))
   })
   it('refuses an answer that is not JSON', () => { expect(() => parseReply('I cannot help with that')).toThrow() })
+})
+
+describe('the other dangers', () => {
+  const sizes = kinds.map((_, i) => sizeOf(scene, i)?.size ?? null), all = new Set(kinds.map((_, i) => i))
+  const play = (d: Storms, fixed = new Set<number>(), level = DANGER[d].start, seconds = 14, photo = false) => {
+    const s = photo ? new Storm(d, level, 30, kinds, fixed, piecesOf(scene, kinds), sizes, blocksOf(scene.footing)) : new Storm(d, level, 30, kinds, fixed, EXAMPLE_PIECES, sizes, EXAMPLE_BLOCKS, EXAMPLE_BUSHES)
+    for (let i = 0; i < seconds * 30; i++) s.step()
+    return s
+  }
+  const storms = DANGERS.filter((d): d is Storms => d !== 'fire')
+
+  it.each(storms)('does nothing in a %s once everything is fixed', d => { expect(play(d, all, DANGER[d].max).gone).toEqual([]) })
+  it.each(storms)('does something in a %s when nothing is fixed', d => { expect(play(d).gone.length).toBeGreaterThan(0) })
+  it('leaves everything alone at level zero', () => { for (const d of storms) expect(play(d, new Set(), 0, 4).gone).toEqual([]) })
+  it('plays the same way every time', () => { const at = (s: Storm) => s.bodies.map(b => b.p); expect(at(play('quake'))).toEqual(at(play('quake'))) })
+  it('floats the bins on top of the water, not under it', () => {
+    const s = play('flood'), top = s.level / 12
+    for (const b of s.bodies.filter(b => kinds[b.hazard] === 'bins')) { expect(b.p[1]).toBeGreaterThan(top * 0.5); expect(b.p[1]).toBeLessThan(top + 3) }
+  })
+  it.each(['quake', 'wind'] as const)('really knocks over what it says fell in a %s', d => {
+    const s = play(d)
+    for (const b of s.bodies) if (b.awake && b.tips) expect(turn(b.q, [0, 1, 0])[1]).toBeLessThan(0.6)
+  })
+  it('keeps every moving thing finite and out of the ground, in a photo too', () => {
+    for (const photo of [false, true]) for (const d of storms) for (const b of play(d, new Set(), DANGER[d].max, 10, photo).bodies) { expect(b.p.every(Number.isFinite)).toBe(true); expect(b.p[1]).toBeGreaterThan(-0.5) }
+  })
+  it('explains every way a thing gives way, inside its slider', () => {
+    for (const k of KINDS) for (const d of storms) { const h = HARM[k]?.[d]; if (!h) continue; expect(h.why.length).toBeGreaterThan(20); const at = breaks(k, d, { w: 3, d: 3, h: 3, base: 0 }); if (at !== null) expect(at).toBeLessThanOrEqual(DANGER[d].max) }
+  })
+  it('ranks one list across dangers, and says which each fix helps', () => {
+    const jobs = rank([{ hazards: H, rates: rate(scene, H) }], 'all')
+    expect(jobs.length).toBe(new Set(kinds).size); expect(jobs[0].share).toBe(1)
+    for (let i = 1; i < jobs.length; i++) expect(jobs[i].points).toBeLessThanOrEqual(jobs[i - 1].points)
+    expect(jobs.find(j => j.hazard.kind === 'bins')!.helps).toEqual(expect.arrayContaining(['flood', 'wind']))
+    expect(rank([{ hazards: H, rates: rate(scene, H) }], 'snow').every(j => j.helps.includes('snow'))).toBe(true)
+  })
 })

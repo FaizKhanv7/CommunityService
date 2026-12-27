@@ -4,7 +4,11 @@ import { Embers, type Wind } from '../shared/embers.ts'
 import { Fire } from '../shared/fire.ts'
 import type { Kind } from '../shared/hazards.ts'
 import { facingOf, type Scene } from '../shared/scene.ts'
+import type { Danger, Size } from '../shared/dangers.ts'
+import { EXAMPLE_BLOCKS, EXAMPLE_BUSHES, EXAMPLE_PIECES } from '../shared/example.ts'
+import { blocksOf, piecesOf, sizeOf, Storm } from '../shared/storm.ts'
 import { behindOf } from './behind.ts'
+import { StormPhoto } from './stormphoto.ts'
 
 export interface Frame { x: number; y: number; w: number; h: number }
 
@@ -158,6 +162,55 @@ export class Run {
   }
 }
 
+export interface Setup {
+  danger: Danger
+  /** Where the slider is, in that danger's own units. */
+  level: number
+  /** Which way the wind comes from, in degrees. 0 is square on to the wall. */
+  from: number
+  fixed: Set<number>
+}
+/** What has given way so far, in order, how long it has run, and how far the water or wind has got. */
+export type Tell = (gone: number[], seconds: number, level: number) => void
+
+/** Plays whichever danger is chosen, and starts again whenever a change would undo something that already happened. */
+export class Play {
+  run: Run | null = null; storm: Storm | null = null
+  private owed = 0; private readonly sizes: (Size | null)[]
+  constructor(private readonly scene: Scene, private readonly kinds: Kind[], public setup: Setup, private readonly still: boolean, private readonly tell: Tell, private readonly example = false) {
+    this.sizes = kinds.map((_, i) => sizeOf(scene, i)?.size ?? null)
+    this.restart()
+  }
+  get clock() { return this.storm?.clock ?? this.run?.clock ?? 0 }
+  set(change: Partial<Setup>, again = false) {
+    const was = this.setup, now = this.setup = { ...was, ...change }, { storm, run } = this
+    if (again || this.still || now.danger !== was.danger || now.fixed !== was.fixed) return this.restart()
+    run?.embers.setWind({ mph: now.level, from: now.from })
+    if (!storm) return
+    storm.setWind(now.from)
+    if (now.level !== was.level && (storm.danger === 'quake' || storm.gone.some(i => storm.at[i]! > now.level))) this.restart()
+    else storm.target = now.level
+  }
+  restart() {
+    const { scene, kinds, example, setup: { danger, level, from, fixed } } = this
+    this.run = danger === 'fire' ? new Run(scene, kinds, fixed, { mph: level, from }) : null
+    this.storm = danger === 'fire' ? null : new Storm(danger, level, from, kinds, fixed, example ? EXAMPLE_PIECES : piecesOf(scene, kinds), this.sizes, example ? EXAMPLE_BLOCKS : blocksOf(scene.footing), example ? EXAMPLE_BUSHES : [])
+    // With reduced motion there is no animation: jump to how it looks at the end.
+    if (this.still) for (let i = 0; i < (danger === 'quake' ? 420 : danger === 'wind' ? 240 : danger === 'flood' ? 680 : 1000); i++) this.step()
+    this.report()
+  }
+  private step() { this.run?.advance(); this.storm?.step() }
+  private report() { this.tell([...this.storm?.gone ?? this.run!.fire.caught], this.clock, this.storm?.level ?? this.setup.level) }
+  /** Moves on by however long the last frame took. */
+  on(dt: number) {
+    if (this.still) return
+    this.owed = Math.min(this.owed + dt, 0.1)
+    const before = Math.floor(this.clock * 4)
+    while (this.owed >= 1 / 30) { this.step(); this.owed -= 1 / 30 }
+    if (Math.floor(this.clock * 4) !== before) this.report()
+  }
+}
+
 /** Packs the fire's lights for the shader: position, then brightness. */
 export function lampsOf(fire: Fire) {
   const out = new Float32Array(32)
@@ -182,6 +235,8 @@ export interface Look {
   embers: Float32Array; awake: number
   /** Where the camera has moved to. Leave it out to see the photo exactly as taken. */
   pose?: Pose
+  /** Any danger but fire. */
+  storm?: Storm | null
 }
 
 /** Degrees round the house, degrees up, and how far towards it, from 0 to 1. */
@@ -195,13 +250,14 @@ export const TONGUES = 1400
 export class Painter {
   private gl: WebGL2RenderingContext
   private photo: WebGLProgram; private spark: WebGLProgram; private relief: WebGLProgram; private tongue: WebGLProgram
+  private backdrop: (fenceGone: boolean) => Record<'photo' | 'dist' | 'facing', WebGLTexture>
   private behind: Record<'photo' | 'dist' | 'facing', WebGLTexture>
   private mesh: WebGLVertexArrayObject; private cells: number; private vaoTongue: WebGLVertexArrayObject; private feet = new Float32Array(TONGUES * 6); private feetBuf: WebGLBuffer
   private tex: Record<'photo' | 'dist' | 'fire' | 'facing', WebGLTexture>
   private ends = new Float32Array(COUNT * 7); private buf: WebGLBuffer; private quad: WebGLBuffer
   private vaoPhoto: WebGLVertexArrayObject; private vaoSpark: WebGLVertexArrayObject
 
-  constructor(private canvas: HTMLCanvasElement, img: HTMLImageElement, private scene: Scene) {
+  constructor(private canvas: HTMLCanvasElement, private img: HTMLImageElement, private scene: Scene, private kinds: Kind[]) {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false })
     if (!gl) throw new Error('no webgl2')
     this.gl = gl
@@ -221,11 +277,15 @@ export class Painter {
     for (const [n, size, at] of [['ends', 4, 0], ['look', 3, 16]] as const) { const l = gl.getAttribLocation(this.spark, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 28, at); gl.vertexAttribDivisor(l, 1) }
 
     // The same photo as a surface in space, plus a second surface for what the shrubs and logs were hiding.
-    const { w, h } = scene, back = behindOf(scene, img)
-    const bp = tex(gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, back.color)
-    const bd = tex(gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, w, h, 0, gl.RED, gl.FLOAT, back.Z.map(z => 1 / z))
-    const bn = tex(gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.FLOAT, facingOf(scene.cam, back.Z, w, h))
-    this.behind = { photo: bp, dist: bd, facing: bn }
+    const { w, h } = scene
+    this.backdrop = fenceGone => {
+      const back = behindOf(scene, img, kinds, fenceGone); gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+      const bp = tex(gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, back.color)
+      const bd = tex(gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, w, h, 0, gl.RED, gl.FLOAT, back.Z.map(z => 1 / z))
+      const bn = tex(gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.FLOAT, facingOf(scene.cam, back.Z, w, h))
+      return { photo: bp, dist: bd, facing: bn }
+    }
+    this.behind = this.backdrop(false)
     this.cells = (w - 1) * (h - 1) * 6
     const order = new Uint32Array(this.cells)
     for (let j = 0, n = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) { const c = j * w + i; order[n++] = c; order[n++] = c + w; order[n++] = c + 1; order[n++] = c + 1; order[n++] = c + w; order[n++] = c + w + 1 }
@@ -237,9 +297,11 @@ export class Painter {
     gl.bindVertexArray(null)
   }
 
+  private weather: StormPhoto | null = null
+
   private corner(p: WebGLProgram) { const { gl } = this, l = gl.getAttribLocation(p, 'p'); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0) }
 
-  draw({ frame, time, dusk, paper, glow, shade, fire, lamps, embers: p, awake, pose = HOME }: Look) {
+  draw({ frame, time, dusk, paper, glow, shade, fire, lamps, embers: p, awake, pose = HOME, storm = null }: Look) {
     const { gl, canvas, scene } = this, dpr = Math.min(devicePixelRatio, 2), W = canvas.clientWidth, H = canvas.clientHeight
     if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr) }
     gl.viewport(0, 0, canvas.width, canvas.height)
@@ -252,6 +314,11 @@ export class Painter {
     const move = (x: number, y: number, z: number): [number, number, number] => { x -= pivot[0]; y -= pivot[1]; z -= pivot[2]; return [R[0] * x + R[1] * y + R[2] * z + pivot[0], R[3] * x + R[4] * y + R[5] * z + pivot[1], R[6] * x + R[7] * y + R[8] * z + pivot[2] - shift[2]] }
     // Flames start as paint on the photo and stand up as you move off to the side.
     const painted = flat ? 1 : 1 - Math.min(1, Math.max(0, (Math.abs(pose.turn) + Math.abs(pose.rise) * 1.5 + pose.near * 12 - 3) / 4))
+
+    if (storm) {
+      this.weather ??= new StormPhoto(gl, scene, this.kinds, this.quad, this.img, this.tex, this.behind, () => this.backdrop(true), { vao: this.mesh, count: this.cells })
+      return this.weather.draw(storm, time, { frame: [frame.x, frame.y, frame.w, frame.h], size: [W, H], turn: columns, pivot, shift, dpr, rim: flat ? 0 : Math.min(1, (Math.abs(pose.turn) + Math.abs(pose.rise) + pose.near * 10) / 5) })
+    }
 
     const use = (program: WebGLProgram) => {
       gl.useProgram(program)
@@ -321,25 +388,20 @@ export function plant({ cam, Z, w, h }: Scene, fire: Look['fire'], feet: Float32
 
 /** The replay screen: a live run you can change while it plays. */
 export class Replay {
-  private painter: Painter; private run!: Run
-  private raf = 0; private last = 0; private owed = 0
+  private painter: Painter; private play: Play
+  private raf = 0; private last = 0
   frame: Frame = { x: 0, y: 0, w: 1, h: 1 }
   readonly drag = 0.06
   /** Where the camera is heading. It eases there. */
   aim: Pose = { ...HOME }; private pose: Pose = { ...HOME }; private touched = false
 
-  constructor(private canvas: HTMLCanvasElement, img: HTMLImageElement, private scene: Scene, private kinds: Kind[], fixed: Set<number>, private wind: Wind, private still: boolean, private tell: (f: Fire, seconds: number) => void) {
-    this.painter = new Painter(canvas, img, scene)
-    this.restart(fixed)
+  constructor(private canvas: HTMLCanvasElement, img: HTMLImageElement, scene: Scene, kinds: Kind[], setup: Setup, private still: boolean, tell: Tell) {
+    this.painter = new Painter(canvas, img, scene, kinds)
+    this.play = new Play(scene, kinds, setup, still, tell)
     this.raf = requestAnimationFrame(this.tick)
   }
 
-  restart(fixed: Set<number>) {
-    this.run = new Run(this.scene, this.kinds, fixed, this.wind)
-    // With reduced motion there is no animation: jump to how it looks after 40 seconds.
-    if (this.still) for (let i = 0; i < 1200; i++) this.run.advance()
-    this.tell(this.run.fire, this.run.clock)
-  }
+  set(change: Partial<Setup>, again = false) { this.play.set(change, again) }
 
   look(change: Partial<Pose>) {
     const hold = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)), a = { ...this.aim, ...change }
@@ -347,16 +409,10 @@ export class Replay {
     this.aim = { turn: hold(a.turn, -17, 17), rise: hold(a.rise, -2, 9), near: hold(a.near, 0, 0.55) }
   }
 
-  setWind(w: Wind) { this.wind = w; this.run.embers.setWind(w); if (this.still) this.restart(this.run.fire.fixed) }
-
   private tick = (now: number) => {
-    if (!this.still) {
-      this.owed = Math.min(this.owed + (now - (this.last || now)) / 1000, 0.1)
-      const before = Math.floor(this.run.clock * 4)
-      while (this.owed >= 1 / 30) { this.run.advance(); this.owed -= 1 / 30 }
-      if (Math.floor(this.run.clock * 4) !== before) this.tell(this.run.fire, this.run.clock)
-    }
-    const dt = Math.min(0.1, (now - (this.last || now)) / 1000), ease = this.still ? 1 : 1 - Math.exp(-dt * 7), t = this.run.clock
+    const dt = Math.min(0.1, (now - (this.last || now)) / 1000), ease = this.still ? 1 : 1 - Math.exp(-dt * 7)
+    this.play.on(dt)
+    const t = this.play.clock
     // Until someone takes hold of it, drift a little so the depth is easy to see.
     const aim = this.touched || this.still ? this.aim : { turn: Math.sin(t * 0.4) * 1.7 * Math.min(1, t / 6), rise: 0, near: 0.04 * Math.min(1, t / 6) }
     this.pose = { turn: this.pose.turn + (aim.turn - this.pose.turn) * ease, rise: this.pose.rise + (aim.rise - this.pose.rise) * ease, near: this.pose.near + (aim.near - this.pose.near) * ease }
@@ -366,12 +422,15 @@ export class Replay {
   }
 
   private draw(time: number) {
-    const { fire, embers, clock } = this.run, { still, pose } = this
+    const { run, clock, storm } = this.play, { still, pose } = this
     // Crop in slightly once the camera moves, so the edge of the photo stays out of view for longer.
     const z = 1 + 0.07 * Math.min(1, (Math.abs(pose.turn) + Math.abs(pose.rise)) / 2), { x, y, w, h } = this.frame, W = this.canvas.clientWidth, H = this.canvas.clientHeight
     const frame = { x: W / 2 - (W / 2 - x) * z, y: H / 2 - (H / 2 - y) * z, w: w * z, h: h * z }
+    const none = { frame, time: still ? 0 : time, paper: 0, shade: 0, pose: this.pose }
+    if (storm) return this.painter.draw({ ...none, dusk: 0, glow: 0, fire: { w: 1, h: 1, pixels: new Uint8Array(2) }, lamps: new Float32Array(32), embers: new Float32Array(0), awake: 0, storm })
+    if (!run) return
     // Embers arrive over the first few seconds instead of all at once.
-    this.painter.draw({ frame, time: still ? 0 : time, dusk: still ? 1 : Math.min(1, 0.25 + clock / 1.6), paper: 0, glow: 0, shade: 0, fire, lamps: lampsOf(fire), embers: embers.p, awake: still ? COUNT : 60 + clock * 260, pose: this.pose })
+    this.painter.draw({ ...none, dusk: still ? 1 : Math.min(1, 0.25 + clock / 1.6), glow: 0, fire: run.fire, lamps: lampsOf(run.fire), embers: run.embers.p, awake: still ? COUNT : 60 + clock * 260 })
   }
 
   stop() { cancelAnimationFrame(this.raf) }

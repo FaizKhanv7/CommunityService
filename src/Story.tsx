@@ -7,6 +7,9 @@ import { Embers, tally } from '../shared/embers.ts'
 import { toWorld } from '../shared/geometry.ts'
 import { HAZARDS, type Kind } from '../shared/hazards.ts'
 import type { Scene } from '../shared/scene.ts'
+import type { Storms } from '../shared/dangers.ts'
+import { EXAMPLE_BLOCKS, EXAMPLE_BUSHES, EXAMPLE_PIECES } from '../shared/example.ts'
+import { sizeOf, Storm } from '../shared/storm.ts'
 import type { Side } from './house.ts'
 import { loadHouse, Model, place, type View } from './model.ts'
 import { COUNT, lampsOf, Run } from './replay.ts'
@@ -15,7 +18,7 @@ import { layFlags, useSize } from './Stage.tsx'
 const WIND = { mph: 40, from: 30 }
 /** One step of the story is this much of a screen's height. */
 const STEP = 0.85
-const END = 9.3
+const END = 12.6
 /** Seconds between recorded frames. */
 const EVERY = 0.2
 
@@ -45,15 +48,18 @@ function along(s: number, keys: [number, number][], ease = smooth) {
 }
 const steady = (x: number) => x
 
+/** After the fire, the same yard in other weather. These play live for as long as you stay on them. */
+const BEATS: { from: number; to: number; danger: Storms; level: number }[] = [{ from: 8.62, to: 9.6, danger: 'flood', level: 20 }, { from: 9.6, to: 10.5, danger: 'quake', level: 60 }, { from: 10.5, to: 11.4, danger: 'snow', level: 12 }]
+
 /** Where the camera stands and what it looks at: along the front wall, into the house, and up, all in feet. */
 type Spot = [number, number, number, number, number, number]
-const HERO: Spot = [31, -31, 5, 12.5, 2, 6.4], SKY: Spot = [35, -33, 5, 6, 14, 17], GUTTER: Spot = [19, -9.5, 10.6, 7, -0.5, 8.2], BED: Spot = [31.5, -14, 4.6, 23.6, -2.4, 2], WIDE: Spot = [38, -37, 15, 12, 5, 3], ABOVE: Spot = [44, -38, 33, 12, 6, -1], HOME: Spot = [27, -34, 4.4, 11, 3, 6.6]
+const HERO: Spot = [31, -31, 5, 12.5, 2, 6.4], SKY: Spot = [35, -33, 5, 6, 14, 17], GUTTER: Spot = [19, -9.5, 10.6, 7, -0.5, 8.2], BED: Spot = [31.5, -14, 4.6, 23.6, -2.4, 2], WIDE: Spot = [38, -37, 15, 12, 5, 3], ABOVE: Spot = [44, -38, 33, 12, 6, -1], HOME: Spot = [27, -34, 4.4, 11, 3, 6.6], TIDE: Spot = [39, -24, 7.5, 24, 0, 3], CORNER: Spot = [41, -17, 6.5, 32, 0, 2], ICE: Spot = [24, -18, 4.6, 13, 1, 5.4]
 /** The two close-ups follow whatever the simulation lit first. */
-const shotsFor = (gutterFirst: boolean): [number, Spot][] => [[-0.1, HERO], [0.95, SKY], [1.7, SKY], [2.55, gutterFirst ? GUTTER : BED], [3.2, gutterFirst ? GUTTER : BED], [3.95, gutterFirst ? BED : GUTTER], [4.4, gutterFirst ? BED : GUTTER], [5.1, WIDE], [5.85, ABOVE], [7.45, ABOVE], [8.4, HOME], [END, HOME]]
+const shotsFor = (gutterFirst: boolean): [number, Spot][] => [[-0.1, HERO], [0.95, SKY], [1.7, SKY], [2.55, gutterFirst ? GUTTER : BED], [3.2, gutterFirst ? GUTTER : BED], [3.95, gutterFirst ? BED : GUTTER], [4.4, gutterFirst ? BED : GUTTER], [5.1, WIDE], [5.85, ABOVE], [7.45, ABOVE], [8.4, HOME], [8.6, HOME], [9, TIDE], [9.5, TIDE], [9.75, CORNER], [10.4, CORNER], [10.7, ICE], [11.35, ICE], [11.9, HOME], [END, HOME]]
 
 /** Where the flags stand when the camera is overhead, chosen so they don't cover each other. */
-const POSTS: Partial<Record<Kind, [number, number, number]>> = { mulch: [3, -4, 0.3], needles: [16, -1.6, 8.6], shrub: [19.8, -3, 4.2], firewood: [32.6, 0.6, 2.8], fence: [42, 1.9, 6.5] }
-const GUTTER_FIRST = shotsFor(true), BED_FIRST = shotsFor(false)
+const POSTS: Partial<Record<Kind, [number, number, number]>> = { mulch: [3, -4, 0.3], needles: [16, -1.6, 8.6], shrub: [19.8, -3, 4.2], firewood: [32.6, 0.6, 2.8], fence: [42, 1.9, 6.5], bins: [37.5, -1, 4], furniture: [-1.5, 1, 3.4], pots: [0, -4.6, 2.4] }
+const EMPTY = new Uint8Array(2), GUTTER_FIRST = shotsFor(true), BED_FIRST = shotsFor(false)
 
 function Words({ children }: { children: string }) {
   return <>{children.split(' ').map((w, i) => <span className="word" key={i}><span>{w}</span>{' '}</span>)}</>
@@ -85,7 +91,8 @@ export function Story({ side, scene, onFail, children }: { side: Side; scene: Sc
     const fixed = new Set<number>(), gone = new Set<Kind>()
     const embers = new Embers(scene, kinds, fixed, WIND, COUNT, 9)
     let raf = 0, painter: Model | null = null, last = 0, owed = 0, s = NaN, step = -2, mix = new Uint8Array(0), live = true
-    const lamps = new Float32Array(32)
+    const lamps = new Float32Array(32), nothing = new Float32Array(32), sizes = kinds.map((_, i) => sizeOf(scene, i)?.size ?? null)
+    let storm: Storm | null = null, late = 0
     const captions = [...pin.current!.querySelectorAll<HTMLElement>('[data-in]')].map(el => ({ el, from: Number(el.dataset.in), to: Number(el.dataset.out), words: [...el.querySelectorAll<HTMLElement>('.word > span')] }))
 
     const tick = (now: number) => {
@@ -125,7 +132,15 @@ export function Story({ side, scene, onFail, children }: { side: Side; scene: Sc
       const on = clamp((s - 5.55) / 0.85), away = clamp((s - 7.45) / 0.4), struck = s > 7.4 ? kinds.length : s < 6.6 ? 0 : Math.min(kinds.length, Math.floor((s - 6.75) / 0.13))
       gone.clear()
       if (f) for (const i of f.order.slice(0, Math.max(0, struck))) gone.add(kinds[i])
-      painter.draw({ view: view(spot), time: now / 1000, dusk, glow, line: on * (1 - away), fixed: gone, fire: { w, h, pixels }, lamps, embers: embers.p, awake })
+      if (!BEATS.some(b => s >= b.from && s < b.to)) painter.draw({ view: view(spot), time: now / 1000, dusk, glow, line: on * (1 - away), fixed: gone, fire: { w, h, pixels }, lamps, embers: embers.p, awake })
+      // Seen in passing, so the storms start already under way.
+      const beat = BEATS.find(b => s >= b.from && s < b.to)
+      if (!beat) storm = null
+      else {
+        if (storm?.danger !== beat.danger) { storm = new Storm(beat.danger, beat.level, 30, kinds, new Set(), EXAMPLE_PIECES, sizes, EXAMPLE_BLOCKS, EXAMPLE_BUSHES); for (let i = 0; i < (beat.danger === 'quake' ? 20 : 110); i++) storm.step(); late = 0 }
+        for (late = Math.min(late + dt, 0.1); late >= 1 / 30; late -= 1 / 30) storm.step()
+      }
+      if (storm) painter.draw({ view: view(spot), time: now / 1000, dusk: 0, glow: 0, line: 0, fixed: new Set(), fire: { w: 1, h: 1, pixels: EMPTY }, lamps: nothing, embers: nothing, awake: 0, storm })
       scrim.current!.style.opacity = String(clamp(s / 0.6))
 
       for (const c of captions) {
@@ -166,11 +181,14 @@ export function Story({ side, scene, onFail, children }: { side: Side; scene: Sc
         {cap(4.65, 5.45, 'It all started within five feet of the walls.')}
         {cap(5.6, 6.65, 'So that is where you start.')}
         <div className="cap steps" data-in={6.65} data-out={7.7}>
-          <h2>Fix these, in this order.</h2>
-          <ol>{order.map((k, i) => <li key={k} className={i < done ? 'did' : ''}>{HAZARDS[kinds[k]].fix}</li>)}</ol>
+          <h2>Fix these first.</h2>
+          <ol>{order.slice(0, 5).map((k, i) => <li key={k} className={i < done ? 'did' : ''}>{HAZARDS[kinds[k]].fix}</li>)}</ol>
         </div>
-        {cap(7.85, 8.65, 'Same wind, same embers. Nothing catches.')}
-        <div className="cap last" data-in={8.75} data-out={99}>{children}</div>
+        {cap(7.85, 8.55, 'Same wind, same embers. Nothing catches.')}
+        {cap(8.75, 9.55, 'The same things float off in a flood.')}
+        {cap(9.72, 10.45, 'In an earthquake they come down.')}
+        {cap(10.62, 11.35, 'In snow, a full gutter freezes over.')}
+        <div className="cap last" data-in={11.75} data-out={99}>{children}</div>
       </div>
     </div>
   )

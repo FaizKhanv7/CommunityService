@@ -86,10 +86,10 @@
   .hero { grid-template-rows: auto auto auto; align-content: space-between; }
   .hero-copy { padding: 40px 0 8px; }
   .pictures { position: relative; inset: auto; height: clamp(230px, 44vw, 380px); }
-  .pic.fence, .pic.house, .pic.stack { display: none; }
+  .pic.fence, .pic.flood, .pic.quake { display: none; }
   .pic { --w: clamp(140px, 27vw, 250px) !important; }
   .pic.gutter { left: -4vw; top: 16%; } .pic.wood { left: 25vw; top: 22%; --w: clamp(104px, 20vw, 190px) !important; }
-  .pic.bed { right: -5vw; top: 14%; } .pic.shrub { right: 20vw; top: 26%; --w: clamp(116px, 22vw, 200px) !important; }
+  .pic.snow { right: -5vw; top: 14%; } .pic.shrub { right: 20vw; top: 26%; --w: clamp(116px, 22vw, 200px) !important; }
 }
 @media (max-width: 760px) {
   .app.start { --bar: 60px; }

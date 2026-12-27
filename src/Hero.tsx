@@ -7,6 +7,8 @@ import './hero.css'
 const TOUCH = matchMedia('(hover: none)').matches
 
 const GUIDES = [
+  { name: 'Ready.gov', about: 'What to do before, during and after each kind of disaster', href: 'https://www.ready.gov/be-informed' },
+  { name: 'Earthquake Country Alliance', about: 'Seven steps to earthquake safety', href: 'https://www.earthquakecountry.org/sevensteps/' },
   { name: 'Georgia Forestry Commission', about: 'Firewise USA, for whole neighborhoods', href: 'https://gatrees.org/fire-prevention-suppression/firewise-usa/' },
   { name: 'CAL FIRE', about: 'Defensible space around a home', href: 'https://www.fire.ca.gov/dspace' },
 ]
@@ -37,8 +39,8 @@ export function TopNav({ onHome, onHow, onAbout, onExample, ready, picker }: Nav
       <button className="burger" aria-expanded={phone} aria-controls="site-nav" onClick={() => { setPhone(!phone); setOpen(null) }}>{phone ? 'Close' : 'Menu'}</button>
       <nav id="site-nav" aria-label="Main" className={phone ? 'open' : ''}>
         <button className="item" onClick={() => { shut(); onHow() }}>How it works</button>
-        {menu('burns', 'What catches fire', <ul>{KINDS.map(k => <li key={k}><strong>{HAZARDS[k].flag}</strong><span>{HAZARDS[k].fix}</span></li>)}</ul>)}
-        {menu('guides', 'Fire safety guides', <ul>{GUIDES.map(g => <li key={g.href}><a href={g.href} target="_blank" rel="noreferrer" onClick={shut}><strong>{g.name}</strong><span>{g.about}</span></a></li>)}</ul>)}
+        {menu('burns', 'What we look for', <ul>{KINDS.map(k => <li key={k}><strong>{HAZARDS[k].flag}</strong><span>{HAZARDS[k].fix}</span></li>)}</ul>)}
+        {menu('guides', 'Safety guides', <ul>{GUIDES.map(g => <li key={g.href}><a href={g.href} target="_blank" rel="noreferrer" onClick={shut}><strong>{g.name}</strong><span>{g.about}</span></a></li>)}</ul>)}
         <button className="item" onClick={() => { shut(); onAbout() }}>About</button>
         <div className="go"><button className="btn ghost" onClick={onExample} disabled={!ready}>Use the example house</button>{picker}</div>
       </nav>
@@ -46,14 +48,14 @@ export function TopNav({ onHome, onHow, onAbout, onExample, ready, picker }: Nav
   )
 }
 
-/** Pictures of the example house, each one burning and then fixed. Widths are shares of the screen's width and height. */
+/** Pictures of the example house, each one going wrong and then fixed. Widths are shares of the screen's width and height. */
 const PICTURES = [
   { id: 'fence', side: 'left', name: 'fence', print: false, w: [14.5, 27], x: -4, y: 38, turn: 6, ratio: 440 / 760 },
   { id: 'gutter', side: 'left', name: 'gutter', print: true, w: [18.5, 34], x: 2.6, y: 4, turn: -7, ratio: 725 / 760 },
-  { id: 'house', side: 'left', name: 'house front', print: true, w: [23, 42], x: -3.5, y: 68, turn: 5, ratio: 760 / 567 },
+  { id: 'flood', side: 'left', name: 'flooded front yard', print: true, w: [23, 42], x: -3.5, y: 68, turn: 5, ratio: 760 / 567 },
   { id: 'wood', side: 'left', name: 'firewood', print: false, w: [12.5, 24], x: 13.6, y: 40, turn: -5, ratio: 462 / 626 },
-  { id: 'bed', side: 'right', name: 'bark mulch', print: true, w: [20, 37], x: -1.5, y: 3, turn: 6, ratio: 725 / 760 },
-  { id: 'stack', side: 'right', name: 'fence corner', print: true, w: [18.5, 34], x: 0.5, y: 57, turn: -6, ratio: 725 / 760 },
+  { id: 'snow', side: 'right', name: 'iced-up gutter', print: true, w: [20, 37], x: -1.5, y: 3, turn: 6, ratio: 725 / 760 },
+  { id: 'quake', side: 'right', name: 'fallen firewood and bins', print: true, w: [18.5, 34], x: 0.5, y: 57, turn: -6, ratio: 725 / 760 },
   { id: 'shrub', side: 'right', name: 'shrub', print: false, w: [15.5, 29], x: 12.4, y: 33, turn: 4, ratio: 383 / 487 },
 ] as const
 
@@ -85,8 +87,8 @@ export function Hero({ onFiles, onHow, note, picker }: { onFiles: (f: FileList) 
     <section className="hero" ref={box}>
       <Sparks />
       <div className="hero-copy">
-        <h1><span>See what</span> <span>burns first.</span> <em>Fix it before it happens.</em></h1>
-        <p className="sub">Wildfire embers land long before the flames do. Add a photo of your home to see what they would light within five feet of the walls.</p>
+        <h1><span>See what</span> <span>goes first.</span> <em>Fix it before it happens.</em></h1>
+        <p className="sub">Add a photo of your home. We find what sits within five feet of the walls and show you in 3D what fire, flood, wind, an earthquake, snow or heavy rain does to it.</p>
         {picker(<>
           <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M3 9h6l2.5-4h9L23 9h6v18H3z M16 13v9 M11.8 17 16 12.8 20.2 17" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" /></svg>
           <span><strong>{over ? 'Let go to add it' : TOUCH ? 'Add a photo of your home' : 'Drag in a photo of your home'}</strong><span>{TOUCH ? 'Take one or choose one' : 'or click to choose one'}</span></span>
@@ -97,7 +99,7 @@ export function Hero({ onFiles, onHow, note, picker }: { onFiles: (f: FileList) 
       <div className="pictures">
         {(['left', 'right'] as const).map(side => <div className={`bunch ${side}`} key={side}>
           {PICTURES.filter(p => p.side === side).map((p, i) => (
-            <button key={p.id} className={`pic ${p.id} ${p.print ? 'print' : ''} ${out.has(p.id) ? 'safe' : ''}`} aria-pressed={out.has(p.id)} aria-label={`Put out the ${p.name}`} title={out.has(p.id) ? 'Fixed' : 'Click to put it out'} onClick={() => flip(p.id)}
+            <button key={p.id} className={`pic ${p.id} ${p.print ? 'print' : ''} ${out.has(p.id) ? 'safe' : ''}`} aria-pressed={out.has(p.id)} aria-label={`Fix the ${p.name}`} title={out.has(p.id) ? 'Fixed' : 'Click to fix it'} onClick={() => flip(p.id)}
               style={{ '--w': `min(${p.w[0]}vw, ${p.w[1]}vh)`, '--x': `${p.x}vw`, '--y': `${p.y}%`, '--turn': `${p.turn}deg`, '--late': `${i * 70}ms`, aspectRatio: p.ratio } as CSSProperties}>
               <img className="hot" src={`/hero/${p.id}-hot.webp`} alt="" draggable={false} /><img className="cool" src={`/hero/${p.id}-safe.webp`} alt="" draggable={false} />
             </button>))}

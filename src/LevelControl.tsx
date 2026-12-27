@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { DANGER, type Danger } from '../shared/dangers.ts'
 import type { Wind } from '../shared/embers.ts'
 
 const FROM = [[-90, 'from the right'], [-45, 'from the front right'], [30, 'from the front'], [60, 'from the front left'], [90, 'from the left'], [180, 'over the roof']] as const
@@ -6,7 +7,11 @@ const POINTS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest',
 
 const nearest = (deg: number) => FROM.reduce((a, b) => { const gap = (x: number) => Math.abs(((deg - x + 540) % 360) - 180); return gap(b[0]) < gap(a[0]) ? b : a })
 
-export function WindControl({ wind, onWind, onAgain }: { wind: Wind; onWind: (w: Wind) => void; onAgain: () => void }) {
+interface Props { danger: Danger; level: number; from: number; onLevel: (v: number) => void; onWind: (w: Wind) => void; onFrom: (deg: number) => void; onAgain: () => void }
+
+/** The slider for one danger. Fire and wind also ask which way it blows, and can read today's weather. */
+export function LevelControl({ danger, level, from, onLevel, onWind, onFrom, onAgain }: Props) {
+  const d = DANGER[danger], blows = danger === 'fire' || danger === 'wind'
   const box = useRef<HTMLDialogElement>(null)
   const [town, setTown] = useState(''), [facing, setFacing] = useState(4), [note, setNote] = useState(''), [busy, setBusy] = useState(false)
 
@@ -18,17 +23,17 @@ export function WindControl({ wind, onWind, onAgain }: { wind: Wind; onWind: (w:
       if (!at) { setNote(`We couldn't find "${place}". Try the nearest larger town.`); return }
       const w = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${at.latitude}&longitude=${at.longitude}&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph`).then(r => r.json())
       const mph = Math.round(w.current.wind_gusts_10m)
-      onWind({ mph: Math.min(80, Math.max(0, mph)), from: ((w.current.wind_direction_10m - facing * 45 + 540) % 360) - 180 })
+      onWind({ mph: Math.min(d.max, Math.max(0, mph)), from: ((w.current.wind_direction_10m - facing * 45 + 540) % 360) - 180 })
       setNote(`${at.name}, ${at.admin1 ?? at.country}: gusts of ${mph} mph from the ${POINTS[Math.round(w.current.wind_direction_10m / 45) % 8]} right now.`)
     } catch { setNote('The weather service did not answer. Set the wind by hand instead.') } finally { setBusy(false) }
   }
 
   return (
     <div className="wind">
-      <label htmlFor="mph">Wind {wind.mph} mph</label>
-      <select aria-label="Wind direction" value={nearest(wind.from)[0]} onChange={e => onWind({ ...wind, from: Number(e.target.value) })}>{FROM.map(([d, n]) => <option key={d} value={d}>{n}</option>)}</select>
-      <input id="mph" type="range" min={0} max={80} step={1} value={wind.mph} style={{ '--at': `${wind.mph / 0.8}%` } as React.CSSProperties} onChange={e => onWind({ ...wind, mph: Number(e.target.value) })} />
-      <div className="row"><button className="link" onClick={() => box.current?.showModal()}>Use today's wind</button><button className="link" onClick={onAgain}>Start again</button></div>
+      <label htmlFor="level">{d.says(level)}</label>
+      {blows ? <select aria-label="Wind direction" value={nearest(from)[0]} onChange={e => onFrom(Number(e.target.value))}>{FROM.map(([deg, n]) => <option key={deg} value={deg}>{n}</option>)}</select> : <span />}
+      <input id="level" type="range" min={0} max={d.max} step={d.step} value={level} aria-valuetext={d.says(level)} style={{ '--at': `${level / d.max * 100}%` } as React.CSSProperties} onChange={e => onLevel(Number(e.target.value))} />
+      <div className="row">{blows ? <button className="link" onClick={() => box.current?.showModal()}>Use today's wind</button> : <span />}<button className="link" onClick={onAgain}>Start again</button></div>
       <dialog ref={box} onClick={e => { if (e.target === box.current) box.current?.close() }}>
         <form onSubmit={e => { e.preventDefault(); void live() }}>
           <h2>Use today's wind</h2>

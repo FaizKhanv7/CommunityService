@@ -10,7 +10,7 @@ export const SIDES = ['Front', 'Left', 'Back', 'Right'] as const
 
 /** One stage of reading a photo, with what it actually found and how long it took. */
 export interface Step { name: string; note: string; state: 'waiting' | 'now' | 'done' | 'off' }
-const STEPS = ['Find what burns', 'Measure distance', 'Trace the shapes', 'Get a second opinion', 'Blow the embers']
+const STEPS = ['Find the hazards', 'Measure distance', 'Trace the shapes', 'Get a second opinion', 'Blow the embers']
 
 export interface Side {
   id: string
@@ -103,11 +103,11 @@ export async function study(start: Side, upload: string, reader: boolean, report
         step(0, 'now', `Free limit reached. Trying again in ${j.retryAfter} s`)
         say(s => ({ ...s, busy: `Waiting ${j.retryAfter} seconds for the photo reader` }))
         await new Promise(done => setTimeout(done, j.retryAfter * 1000))
-        say(s => ({ ...s, busy: 'Looking for things that burn' }))
+        say(s => ({ ...s, busy: 'Looking for hazards' }))
       } catch { return 'The photo reader could not be reached. Place the flags yourself.' }
     }
   }
-  say(s => ({ ...s, busy: reader ? 'Looking for things that burn' : 'Measuring the photo' }))
+  say(s => ({ ...s, busy: reader ? 'Looking for hazards' : 'Measuring the photo' }))
   const began = performance.now()
   step(0, reader ? 'now' : 'off', reader ? 'Qwen, on Groq' : 'Needs a Groq key'); step(1, 'now', 'In your browser. The first photo is slowest')
   const looking = ask()

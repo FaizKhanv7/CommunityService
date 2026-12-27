@@ -15,6 +15,7 @@ const L = {
   furniture: ['outdoor furniture with cushions', 'a wicker chair on a porch', 'a door mat'],
   deck: ['a wooden deck', 'wooden porch steps', 'deck boards'],
   bins: ['a plastic trash bin', 'recycling carts by a wall', 'cardboard boxes'],
+  pots: ['a plant in a clay pot', 'potted plants by a door', 'a flower pot on a porch'],
   leaves: ['dry leaves on the ground', 'a pile of dead leaves', 'tall dry grass by a wall'],
   none: ['a stucco wall', 'a brick wall', 'siding on a house', 'a window', 'a door', 'a concrete path', 'a green lawn', 'a dry lawn', 'gravel', 'bare dirt', 'roof shingles', 'the sky', 'a parked car', 'a metal fence', 'stone pavers'],
 }

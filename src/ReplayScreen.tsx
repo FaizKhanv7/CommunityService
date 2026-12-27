@@ -1,39 +1,40 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { tally, type Wind } from '../shared/embers.ts'
-import { HAZARDS } from '../shared/hazards.ts'
-import type { Fire } from '../shared/fire.ts'
+import { DANGER, HARM, type Danger } from '../shared/dangers.ts'
+import { HAZARDS, type Kind } from '../shared/hazards.ts'
 import type { Scene } from '../shared/scene.ts'
 import type { Side } from './house.ts'
+import { LevelControl } from './LevelControl.tsx'
 import { HouseReplay, loadHouse } from './model.ts'
-import { HOME, Replay } from './replay.ts'
+import { rate } from './rank.ts'
+import { HOME, Replay, type Setup } from './replay.ts'
 import { focusOf, frameFor, useSize } from './Stage.tsx'
-import { WindControl } from './WindControl.tsx'
 
-interface Props { side: Side; scene: Scene; fixed: Set<string>; onFixed: (f: Set<string>) => void }
+interface Props { side: Side; scene: Scene; danger: Danger; fixed: Set<string>; onFixed: (f: Set<string>) => void }
 
-export function ReplayScreen({ side, scene, fixed, onFixed }: Props) {
+export function ReplayScreen({ side, scene, danger, fixed, onFixed }: Props) {
   const [ref, size] = useSize<HTMLDivElement>(), canvas = useRef<HTMLCanvasElement>(null), replay = useRef<Replay | HouseReplay | null>(null), solid = side.id === 'example'
-  const [wind, setWind] = useState<Wind>({ mph: 40, from: 30 })
-  const [caught, setCaught] = useState<number[]>([]), [seconds, setSeconds] = useState(0), [failed, setFailed] = useState(false)
+  const [levels, setLevels] = useState<Partial<Record<Danger, number>>>({}), [from, setFrom] = useState(30), level = levels[danger] ?? DANGER[danger].start
+  const [gone, setGone] = useState<number[]>([]), [seconds, setSeconds] = useState(0), [failed, setFailed] = useState(false)
   const [away, setAway] = useState(false), [close, setClose] = useState(false)
   const grip = useRef<{ x: number; y: number; turn: number; rise: number } | null>(null)
-  const off = () => new Set(side.hazards.flatMap((h, i) => fixed.has(h.id) ? [i] : []))
+  // The simulation starts again whenever this set is a new one.
+  const off = useMemo(() => new Set(side.hazards.flatMap((h, i) => fixed.has(h.id) ? [i] : [])), [side.hazards, fixed])
+  const setup: Setup = { danger, level, from, fixed: off }, latest = useRef(setup)
+  latest.current = setup
 
   useEffect(() => {
-    let gone = false
-    const kinds = side.hazards.map(h => h.kind), still = matchMedia('(prefers-reduced-motion: reduce)').matches, tell = (f: Fire, t: number) => { setCaught([...f.caught]); setSeconds(Math.floor(t)) }
-    const begin = (make: () => Replay | HouseReplay) => { if (gone) return; try { replay.current = make(); place() } catch (e) { console.error(e); setFailed(true) } }
+    let left = false
+    const kinds = side.hazards.map(h => h.kind), still = matchMedia('(prefers-reduced-motion: reduce)').matches, tell = (all: number[], t: number) => { setGone(old => old.join() === all.join() ? old : all); setSeconds(Math.floor(t)) }
+    const begin = (make: () => Replay | HouseReplay) => { if (left) return; try { replay.current = make(); place(); if (import.meta.env.DEV) Object.assign(window, { replay: replay.current }) } catch (e) { console.error(e); setFailed(true) } }
     // The example is a full 3D model. Your own photos become 3D from their measured depth.
-    if (solid) loadHouse().then(house => begin(() => new HouseReplay(canvas.current!, house, scene, kinds, off(), wind, still, tell)), e => { console.error(e); if (!gone) setFailed(true) })
-    else { const img = new Image(); img.onload = () => begin(() => new Replay(canvas.current!, img, scene, kinds, off(), wind, still, tell)); img.src = side.src }
-    return () => { gone = true; replay.current?.stop(); replay.current = null }
+    if (solid) loadHouse().then(house => begin(() => new HouseReplay(canvas.current!, house, scene, kinds, latest.current, still, tell)), e => { console.error(e); if (!left) setFailed(true) })
+    else { const img = new Image(); img.onload = () => begin(() => new Replay(canvas.current!, img, scene, kinds, latest.current, still, tell)); img.src = side.src }
+    return () => { left = true; replay.current?.stop(); replay.current = null }
   }, [scene, side.src])
 
   const place = () => { if (replay.current instanceof Replay && size.w) replay.current.frame = frameFor(size.w, size.h, side.aspect, focusOf(side)) }
   useEffect(place)
-  const firstRun = useRef(true)
-  useEffect(() => { if (firstRun.current) { firstRun.current = false; return } replay.current?.restart(off()) }, [fixed])
-  useEffect(() => { replay.current?.setWind(wind) }, [wind])
+  useEffect(() => { replay.current?.set({ danger, level, from, fixed: off }) }, [danger, level, from, off])
 
   const look = (change: Parameters<Replay['look']>[0]) => { const r = replay.current; if (!r) return; r.look(change); setAway(Math.abs(r.aim.turn) + Math.abs(r.aim.rise) + r.aim.near > 0.01); setClose(r.aim.near > 0.3) }
   const keys = (e: React.KeyboardEvent) => {
@@ -47,22 +48,21 @@ export function ReplayScreen({ side, scene, fixed, onFixed }: Props) {
     return () => el.removeEventListener('wheel', wheel)
   }, [])
 
-  const first = side.hazards[caught[0]], left = side.hazards.filter(h => !fixed.has(h.id)).length
-  const kindsKey = side.hazards.map(h => h.kind).join(',')
-  const baseline = useMemo(() => tally(scene, side.hazards.map(h => h.kind), new Set(), 1500), [scene, kindsKey])
-  const totalLit = baseline.reduce((sum, t) => sum + t.lit, 0)
-  const remainingLit = side.hazards.reduce((sum, h, i) => sum + (fixed.has(h.id) ? 0 : baseline[i]?.lit ?? 0), 0)
-  const cutPct = totalLit > 0 ? Math.round(((totalLit - remainingLit) / totalLit) * 100) : left === 0 ? 100 : 0
-  const title = first ? `${HAZARDS[first.kind].noun} caught first` : left === 0 && seconds > 8 ? 'Nothing has caught' : seconds > 25 ? 'Nothing yet' : 'Embers are landing'
+  const info = DANGER[danger], left = side.hazards.filter(h => !fixed.has(h.id)).length
   // Three shrubs are one job, so they share a name and a tick box.
-  const rest = [...new Set(caught.map(i => side.hazards[i].kind))].slice(1).map(k => HAZARDS[k].noun.replace(/^The /, 'the '))
-  const jobs = [...new Set(side.hazards.map(h => h.kind))].map(kind => ({ kind, ids: side.hazards.filter(h => h.kind === kind).map(h => h.id) }))
+  const names = [...new Set(gone.map(i => side.hazards[i].kind))], first = names[0], noun = (k: Kind) => HAZARDS[k].noun.replace(/^The /, 'the ')
+  const gave = first && `${HAZARDS[first].noun} ${danger === 'fire' ? 'caught' : HARM[first]?.[danger]?.gives} first`
+  const title = gave || (seconds > (danger === 'quake' ? 18 : 12) ? info.calm : level === 0 ? 'Move the slider to begin' : info.title)
+  const rest = names.slice(1).map(noun)
+  const rated = useMemo(() => rate(scene, side.hazards)[danger], [scene, side.hazards, danger]), whole = rated.reduce((n, v) => n + v, 0)
+  const cut = whole > 0 ? Math.round(100 * side.hazards.reduce((n, h, i) => n + (fixed.has(h.id) ? rated[i] : 0), 0) / whole) : 0
+  const jobs = [...new Set(side.hazards.map(h => h.kind))].map(kind => ({ kind, ids: side.hazards.filter(h => h.kind === kind).map(h => h.id), helps: danger === 'fire' || !!HARM[kind]?.[danger] }))
   const toggle = (ids: string[]) => { const n = new Set(fixed), undo = ids.every(id => n.has(id)); for (const id of ids) if (undo) n.delete(id); else n.add(id); onFixed(n) }
 
   return (
     <>
       <div ref={ref} className="stage dark" style={{ '--aspect': side.aspect } as React.CSSProperties}>
-        <canvas ref={canvas} className="hold" tabIndex={0} role="img" aria-label="Simulation of embers blowing at the house, in 3D. Left and right arrows move round it, up and down step closer or back." onKeyDown={keys}
+        <canvas ref={canvas} className="hold" tabIndex={0} role="img" aria-label={`Simulation of ${info.name.toLowerCase()} at the house, in 3D. Left and right arrows move round it, up and down step closer or back.`} onKeyDown={keys}
           onPointerDown={e => { const a = replay.current?.aim; if (!a) return; e.currentTarget.setPointerCapture(e.pointerId); grip.current = { x: e.clientX, y: e.clientY, turn: a.turn, rise: a.rise } }}
           onPointerMove={e => { const g = grip.current; if (g) look({ turn: g.turn + (e.clientX - g.x) * (replay.current?.drag ?? 0), rise: g.rise + (e.clientY - g.y) * (replay.current?.drag ?? 0) * 0.8 }) }}
           onPointerUp={() => { grip.current = null }} onPointerCancel={() => { grip.current = null }} />
@@ -75,23 +75,18 @@ export function ReplayScreen({ side, scene, fixed, onFixed }: Props) {
       <section className="sheet dark" aria-label="Replay controls">
         <div className="say" aria-live="polite">
           <h2>{title}</h2>
-          <p>{rest.length > 0 ? `Then ${rest.length > 1 ? `${rest.slice(0, -1).join(', ')} and ${rest.at(-1)}` : rest[0]}.` : first ? 'It can spread from here.' : left === 0 ? 'Every fix is in place.' : 'Tick a fix to see what changes.'}</p>
-          {totalLit > 0 && (
-            <div className="risk-drop" aria-label={`Risk reduced by ${cutPct}%`}>
-              <div className="risk-meta">
-                <span>{cutPct > 0 ? `${cutPct}% fewer ignitions` : 'Baseline risk'}</span>
-                <span>{left} of {side.hazards.length} left</span>
-              </div>
-              <div className="risk-track"><div className="risk-fill" style={{ width: `${Math.max(0, 100 - cutPct)}%` }} /></div>
-            </div>
-          )}
+          <p>{rest.length > 0 ? `Then ${rest.length > 1 ? `${rest.slice(0, -1).join(', ')} and ${rest.at(-1)}` : rest[0]}.` : first ? HARM[first]?.[danger as 'flood']?.why ?? 'It can spread from here.' : left === 0 ? 'Every fix is in place.' : 'Tick a fix to see what changes.'}</p>
+          {whole > 0 && <div className="risk-drop">
+            <p className="risk-meta">{cut === 0 ? 'No fixes ticked yet' : `Your fixes stop ${cut}% of the ${danger === 'fire' ? 'fires' : 'damage'} we simulated`}</p>
+            <div className="risk-track"><div className="risk-fill" style={{ width: `${100 - cut}%` }} /></div>
+          </div>}
         </div>
         <fieldset className="ticks">
           <legend className="hide">Fixes in place</legend>
-          {jobs.map(j => <label key={j.kind}><input type="checkbox" checked={j.ids.every(id => fixed.has(id))} onChange={() => toggle(j.ids)} />{HAZARDS[j.kind].done}</label>)}
+          {jobs.map(j => <label key={j.kind} className={j.helps ? '' : 'idle'}><input type="checkbox" checked={j.ids.every(id => fixed.has(id))} onChange={() => toggle(j.ids)} />{HAZARDS[j.kind].done}</label>)}
           <button className="link" onClick={() => onFixed(left === 0 ? new Set() : new Set(side.hazards.map(h => h.id)))}>{left === 0 ? 'Undo all fixes' : 'Fix everything'}</button>
         </fieldset>
-        <WindControl wind={wind} onWind={setWind} onAgain={() => replay.current?.restart(off())} />
+        <LevelControl danger={danger} level={level} from={from} onLevel={v => setLevels(l => ({ ...l, [danger]: v }))} onFrom={setFrom} onWind={w => { setLevels(l => ({ ...l, [danger]: w.mph })); setFrom(w.from) }} onAgain={() => replay.current?.set({}, true)} />
       </section>
     </>
   )
