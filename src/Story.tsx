@@ -68,7 +68,7 @@ function Words({ children }: { children: string }) {
 export function Story({ side, scene, onFail, children }: { side: Side; scene: Scene; onFail: () => void; children: ReactNode }) {
   const [pin, { w: W, h: H }] = useSize<HTMLDivElement>()
   const track = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), over = useRef<HTMLDivElement>(null), scrim = useRef<HTMLDivElement>(null)
-  const [film, setFilm] = useState<Film | null>(null), [done, setDone] = useState(-1)
+  const [film, setFilm] = useState<Film | null>(null), [done, setDone] = useState(-1), [chapter, setChapter] = useState(0)
   const kinds = useMemo(() => side.hazards.map(h => h.kind), [side.hazards])
   const size = useRef({ W, H }), reel = useRef<Film | null>(null)
   const [model, setModel] = useState<Model | null>(null)
@@ -156,6 +156,8 @@ export function Story({ side, scene, onFail, children }: { side: Side; scene: Sc
       })
       const now2 = s < 6.6 || s > 7.7 ? -1 : Math.min(kinds.length, Math.floor((s - 6.75) / 0.13))
       if (now2 !== step) { step = now2; setDone(now2) }
+      const ch = s < 2.2 ? 0 : s < 4.6 ? 1 : s < 6.6 ? 2 : s < 8.6 ? 3 : s < 9.65 ? 4 : s < 10.55 ? 5 : s < 11.6 ? 6 : 7
+      setChapter(old => old === ch ? old : ch)
     }
 
     loadHouse().then(house => { if (!live) return; painter = new Model(canvas.current!, house, scene); setModel(painter) }).catch(e => { console.error(e); if (live) onFail() })
@@ -171,6 +173,7 @@ export function Story({ side, scene, onFail, children }: { side: Side; scene: Sc
         <img src={side.src} alt="" className="poster" />
         <canvas ref={canvas} className={model ? 'up' : 'wait'} aria-hidden="true" />
         <div className="scrim" ref={scrim} />
+        <div className="story-rail" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6, 7].map(i => <span key={i} className={i === chapter ? 'on' : ''} />)}</div>
         <div className="photo whole" ref={over} aria-hidden="true">
           {flags.map(({ h, label, left, wire, shown }) => <div key={h.id} className={`flag ${left ? 'left' : ''} ${shown ? '' : 'blank'}`} style={{ left: `${h.pin[0] * 100}%`, top: `${h.pin[1] * 100}%`, height: wire, marginTop: -wire }}><span className="cloth">{shown ? label : ''}</span><span className="wire" /></div>)}
         </div>

@@ -5,10 +5,10 @@ import { HAZARDS, KINDS, type Hazard, type Kind } from '../shared/hazards.ts'
 import { DangerTabs } from './DangerTabs.tsx'
 import { Brand, Hero, TopNav } from './Hero.tsx'
 import { exampleSide, imageOf, newSide, outlineOf, sceneOf, secondOpinion, SIDES, study, type Side } from './house.ts'
+import { ClosingBanner, LandingShowcase } from './LandingShowcase.tsx'
 import { rank, rate, type Rates } from './rank.ts'
 import { ReplayScreen } from './ReplayScreen.tsx'
 import { Stage } from './Stage.tsx'
-import { Story } from './Story.tsx'
 import { nameIt, outline } from './vision.ts'
 
 const WHOLE: [number, number, number, number] = [0, 0, 1, 1]
@@ -16,6 +16,12 @@ type Screen = 'start' | 'marked' | 'fixes' | 'replay'
 const lower = (s: string) => s[0].toLowerCase() + s.slice(1)
 const helps = (all: Danger[]) => all.map(d => DANGER[d].name.toLowerCase()).join(', ')
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+/** Keeps the selected flag pin centered when the fix list zooms into wide items like gutters or mulch beds. */
+const focusFor = (h: Hazard): [number, number, number, number] => {
+  const [x0, y0, x1, y1] = h.box, [px, py] = h.pin
+  const rx = Math.min(0.18, Math.max(0.1, (x1 - x0) * 0.35)), ry = Math.min(0.22, Math.max(0.12, (y1 - y0) * 0.9))
+  return [Math.max(0, px - rx), Math.max(0, Math.min(y0, py - ry)), Math.min(1, px + rx), Math.min(1, Math.max(y1, py + ry * 0.5))]
+}
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('start')
@@ -30,9 +36,9 @@ export function App() {
   const [removed, setRemoved] = useState<{ side: string; hazard: Hazard; index: number } | null>(null)
   const [problem, setProblem] = useState('')
   const [copied, setCopied] = useState(false)
-  // People who ask for less motion get the still photo. So does any browser that can't draw the story.
-  const [still, setStill] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const about = useRef<HTMLDialogElement>(null), how = useRef<HTMLElement>(null)
+  // People who ask for less motion get reduced transitions throughout.
+  const [still] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const about = useRef<HTMLDialogElement>(null)
 
   // Asked again for every photo, because the server may have been starting, or without its key, when the page loaded.
   const readerOn = async () => {
@@ -133,13 +139,17 @@ export function App() {
     <label className={cls}>{label}<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e => { void addPhotos(e.target.files); e.target.value = '' }} /></label>
   )
 
-  // Without the scroll story there is nothing below that explains it, so show the words instead.
-  const showHow = () => still ? about.current?.showModal() : how.current?.scrollIntoView({ behavior: 'smooth' })
+  const showHow = () => document.getElementById('how-it-works')?.scrollIntoView({ behavior: still ? 'auto' : 'smooth' })
 
   return (
     <div className={`app ${screen} ${still ? 'still' : ''}`}>
-      {screen === 'start' ? <TopNav onHome={() => go('start')} onHow={showHow} onAbout={() => about.current?.showModal()} onExample={openExample} ready={example !== null} picker={picker('Add a photo', 'btn hot-btn file')} /> : <header>
+      {screen === 'start' ? <TopNav onHome={() => go('start')} onHow={showHow} onAbout={() => about.current?.showModal()} onExample={openExample} ready={example !== null} picker={picker('Add a photo', 'nav-amber-btn file')} /> : <header>
         <Brand onClick={() => go('start')} />
+        {screen !== 'replay' && <div className="crumbs" aria-label="Progress">
+          {screen === 'marked' ? <span className="cur">01 Photo</span> : <button onClick={() => go('marked')}>01 Photo</button>}
+          {screen === 'fixes' ? <span className="cur">02 Fix list</span> : <button disabled={!sides.some(s => s.hazards.length)} onClick={() => go('fixes')}>02 Fix list</button>}
+          <span>03 3D Replay</span>
+        </div>}
         <nav aria-label="Pages">
           {screen === 'marked' && <>
             {sides.map((s, i) => <button key={s.id} className={`tab ${i === at ? 'on' : ''}`} aria-pressed={i === at} onClick={() => { setAt(i); setSelected(null); setDraft(null); setMode('look') }}>{s.name}</button>)}
@@ -152,16 +162,9 @@ export function App() {
       </header>}
 
       {screen === 'start' && <main className="start">
-        <Hero onFiles={f => void addPhotos(f)} onHow={showHow} picker={picker} note={problem || (reader ? 'We send your photos to Groq to read them. We don\'t keep them.' : 'Photos stay on this device.')} />
-        <section className="how" ref={how} aria-label="How it works">
-        {!example ? <div className="stage" /> : still || !sceneFor(example) ? <Stage side={example} scene={sceneFor(example)} only={[]} text focus={[0.1, 0.27, 0.9, 0.83]} zoom /> : (
-          <Story side={example} scene={sceneFor(example)!} onFail={() => setStill(true)}>
-            <h2>What goes first at your house?</h2>
-            <div className="row">{picker('Add photos', 'btn file')}<button className="link" onClick={openExample}>Use the example house</button><button className="link" onClick={() => about.current?.showModal()}>How it works</button></div>
-            <p>This is a simulation on a 3D model of a house, using our own estimates. It ranks what to fix. It can't tell you whether a house would survive.</p>
-          </Story>
-        )}
-        </section>
+        <Hero example={example} scene={example ? sceneFor(example) : null} onFiles={f => void addPhotos(f)} onHow={showHow} onExample={openExample} ready={example !== null} picker={picker} note={problem || (reader ? 'Photos are read by Groq and never stored.' : 'Photos stay private on this device.')} />
+        <LandingShowcase reader={reader} ready={example !== null} onExample={openExample} onHow={showHow} picker={picker} />
+        <ClosingBanner ready={example !== null} onExample={openExample} onAbout={() => about.current?.showModal()} picker={picker} />
       </main>}
 
       {screen === 'marked' && side && <main>
@@ -171,45 +174,51 @@ export function App() {
           {side.busy && !draft ? <>
             <ol className="steplist" aria-label={side.busy}>{side.steps.map(s => <li key={s.name} className={s.state}><strong>{s.name}</strong><span>{s.note}</span></li>)}</ol>
           </> : adjusting ? <>
-            <div className="say"><h2>Match the corners to one wall</h2></div>
+            <div className="say"><span className="eyebrow">Wall calibration</span><h2>Match the corners to one wall</h2></div>
             <div><p>The pink line is measured from these four points. Pick a wall about eight feet tall, and put the lower two where it meets the ground.</p>
               <div className="row ticks">{([['cornerLeft', 'House turns a corner on the left'], ['cornerRight', 'On the right']] as const).map(([k, l]) => <label key={k}><input type="checkbox" checked={side.wall[k]} onChange={e => change(side.id, s => ({ ...s, wall: { ...s.wall, [k]: e.target.checked } }))} />{l}</label>)}</div></div>
-            <div className="row end"><button className="btn" onClick={() => { change(side.id, s => ({ ...s, wallGuessed: false })); setMode('look') }}>Set the line</button></div>
+            <div className="row end"><button className="btn accent" onClick={() => { change(side.id, s => ({ ...s, wallGuessed: false })); setMode('look') }}>Set the line</button></div>
           </> : draft ? <>
-            <div className="say"><h2>What is this?</h2></div>
+            <div className="say"><span className="eyebrow">New flag</span><h2>What is this?</h2></div>
             <label className="pick">{draft.reading ? 'Looking at that spot' : 'Our best guess, change it if it\'s wrong'}
               <select value={draft.hazard.kind} disabled={draft.reading} onChange={e => setDraft({ ...draft, hazard: { ...draft.hazard, kind: e.target.value as Kind } })}>{KINDS.map(k => <option key={k} value={k}>{HAZARDS[k].flag}</option>)}</select></label>
-            <div className="row end"><button className="link" onClick={() => { setDraft(null); setMode('look') }}>Cancel</button><button className="btn" disabled={draft.reading} onClick={() => void keep()}>Add this flag</button></div>
+            <div className="row end"><button className="link" onClick={() => { setDraft(null); setMode('look') }}>Cancel</button><button className="btn accent" disabled={draft.reading} onClick={() => void keep()}>Add this flag</button></div>
           </> : mode === 'place' ? <>
-            <div className="say"><h2>Click the thing you want to flag</h2></div>
+            <div className="say"><span className="eyebrow">Manual flag</span><h2>Click the thing you want to flag</h2></div>
             <p>Look for anything that could burn, float, blow away or fall over between the wall and the pink line.</p>
             <div className="row end"><button className="link" onClick={() => setMode('look')}>Cancel</button></div>
           </> : chosen && info ? <>
-            <div className="say"><h2>{info.title}</h2></div>
+            <div className="say"><span className="eyebrow">{info.flag} · {info.time}</span><h2>{info.title}</h2></div>
             <div><p>{info.why} {info.fix}. {chosen.check === 'unsure' && <strong>Our second check wasn't sure about this one, so have a look yourself.</strong>}</p>
               <div className="row"><button className="link" onClick={() => remove(chosen)}>Remove this flag</button><button className="link" onClick={() => { setMode('place'); setSelected(null) }}>Add another</button></div></div>
-            <div className="row end"><button className="btn" onClick={() => go('fixes')}>See what to fix first</button></div>
+            <div className="row end"><button className="btn accent" onClick={() => go('fixes')}>See what to fix first</button></div>
           </> : <>
-            <div className="say"><h2>{side.hazards.length ? `${COUNT[side.hazards.length] ?? side.hazards.length} ${side.hazards.length === 1 ? 'thing' : 'things'} to look at here` : 'No flags yet'}</h2></div>
-            <div><p>{side.note ?? 'Pick a flag to see why it matters. The pink line is five feet from the wall.'}</p>
+            <div className="say"><span className="eyebrow">{side.name} · 5 ft perimeter</span><h2>{side.hazards.length ? `${COUNT[side.hazards.length] ?? side.hazards.length} ${side.hazards.length === 1 ? 'thing' : 'things'} to look at here` : 'No flags yet'}</h2></div>
+            <div><p>{side.note ?? 'Pick any pink flag on the photo to see why it is trouble. Miss something? Drop your own flag.'}</p>
               <div className="row"><button className="link" onClick={() => { setMode('place'); setSelected(null) }}>Add a flag</button><button className="link" onClick={() => setMode('adjust')}>Move the line</button>{removed?.side === side.id && <button className="link" onClick={undo}>Put back {lower(HAZARDS[removed.hazard.kind].flag)}</button>}</div></div>
-            <div className="row end"><button className="btn" disabled={!sides.some(s => s.hazards.length)} onClick={() => go('fixes')}>See what to fix first</button></div>
+            <div className="row end"><button className="btn accent" disabled={!sides.some(s => s.hazards.length)} onClick={() => go('fixes')}>See what to fix first</button></div>
           </>}
         </section>
       </main>}
 
       {screen === 'fixes' && <main className="split">
         <div className="list">
-          <h1>{ranked.length ? danger === 'all' ? 'Do these first' : `Start with ${lower(HAZARDS[ranked[0].hazard.kind].noun)}` : 'Nothing to fix here'}</h1>
-          <p>{!sides.some(s => s.hazards.length) ? 'Go back and add a flag first.' : !ranked.length ? 'Nothing you flagged gives way in this one.' : danger === 'all' ? 'One list for every danger. Longer lines help with more of them, and sooner.' : danger === 'fire' ? 'Longer lines started more fires in the simulation.' : 'Longer lines give way sooner.'}</p>
+          <div className="list-head">
+            <span className="eyebrow">{danger === 'all' ? 'All six dangers ranked' : `${DANGER[danger].name} priority`}</span>
+            <h1>{ranked.length ? danger === 'all' ? 'Do these first' : `Start with ${lower(HAZARDS[ranked[0].hazard.kind].noun)}` : 'Nothing to fix here'}</h1>
+            <p className="list-sub">{!sides.some(s => s.hazards.length) ? 'Go back and add a flag first.' : !ranked.length ? 'Nothing you flagged gives way in this one.' : danger === 'all' ? 'One list for every danger. Longer lines help with more of them, and sooner.' : danger === 'fire' ? 'Longer lines started more fires in the simulation.' : 'Longer lines give way sooner.'}</p>
+            {ranked.length > 0 && <div className="list-meta"><span><strong>{ranked.length}</strong> ranked {ranked.length === 1 ? 'fix' : 'fixes'}</span><span>{sides.length} {sides.length === 1 ? 'side' : 'sides'} inspected</span><span className="ux-coach"><i aria-hidden="true" />Click any row to zoom on it</span></div>}
+          </div>
           <DangerTabs value={danger} onPick={setDanger} all />
-          <ol>{ranked.map(r => { const k = HAZARDS[r.hazard.kind]; return (
-            <li key={r.hazard.id}><button aria-pressed={current?.hazard.id === r.hazard.id} onClick={() => { setSelected(r.hazard.id); setAt(r.side) }}>
-              <span className="what"><strong>{k.fix}</strong><span>{sides.length > 1 ? `${sides[r.side].name}. ` : ''}{danger === 'all' ? k.how : whyOf(r.hazard.kind, danger)}</span>{danger === 'all' && <span className="helps">Helps with {helps(r.helps)}</span>}</span><span className="time">{k.time}</span>
-              <span className="bar"><span style={{ width: `${Math.max(1.5, r.share * 100)}%` }} /></span></button></li>) })}</ol>
-          {ranked.length > 0 && <div className="row foot"><button className="btn" onClick={() => { setAt(current.side); setPlaying(danger === 'all' ? 'flood' : danger); go('replay') }}>{danger === 'all' ? 'Watch it happen in 3D' : DANGER[danger].watch}</button><button className="link" onClick={() => void copyPlan()}>{copied ? 'Copied plan!' : 'Copy action plan'}</button><button className="link" onClick={() => print()}>Print</button></div>}
+          <ol className="rank-list">{ranked.map((r, i) => { const k = HAZARDS[r.hazard.kind]; return (
+            <li key={r.hazard.id} style={{ '--d': `${Math.min(i, 6) * 28}ms` } as React.CSSProperties}><button aria-pressed={current?.hazard.id === r.hazard.id} onClick={() => { setSelected(r.hazard.id); setAt(r.side) }}>
+              <span className="rank-num">{String(i + 1).padStart(2, '0')}</span>
+              <span className="what"><strong>{k.fix}</strong><span>{sides.length > 1 ? `${sides[r.side].name}. ` : ''}{danger === 'all' ? k.how : whyOf(r.hazard.kind, danger)}</span>{danger === 'all' && <span className="chips">{r.helps.map(d => <span key={d} className="chip" data-d={d}>{DANGER[d].name}</span>)}</span>}</span>
+              <span className="time">{k.time}</span>
+              <span className="bar"><span style={{ width: `${Math.max(2, r.share * 100)}%` }} /></span></button></li>) })}</ol>
+          {ranked.length > 0 && <div className="row foot"><button className="btn accent" onClick={() => { setAt(current.side); setPlaying(danger === 'all' ? 'flood' : danger); go('replay') }}>{danger === 'all' ? 'Watch it happen in 3D' : DANGER[danger].watch}</button><button className="link" onClick={() => void copyPlan()}>{copied ? 'Copied plan' : 'Copy action plan'}</button><button className="link" onClick={() => print()}>Print</button></div>}
         </div>
-        {current && <Stage key={sides[current.side].id} side={sides[current.side]} scene={sceneFor(sides[current.side])} only={current.ids} selected={current.hazard.id} zoom focus={current.hazard.box} />}
+        {current && <Stage key={sides[current.side].id} side={sides[current.side]} scene={sceneFor(sides[current.side])} only={current.ids} selected={current.hazard.id} zoom focus={focusFor(current.hazard)} />}
       </main>}
 
       {screen === 'replay' && side && scene && <main><ReplayScreen key={side.id} side={side} scene={scene} danger={playing} fixed={fixed} onFixed={setFixed} /></main>}
@@ -221,8 +230,8 @@ export function App() {
         <p>From the corners of one wall we work out distances in feet, then measure each thing. For fire we blow {(20000).toLocaleString()} simulated embers at the house from five directions and count what they light. For the other dangers we work out when each thing floats, slides or tips from its size and a typical weight, then move it with a physics simulation.</p>
         <p><strong>This ranks what to fix first. It can't tell you whether your house would survive.</strong> How easily each material catches, what things weigh, and the level at which each one gives way are our estimates. Distances assume flat ground and an eight-foot wall. It doesn't test the building itself. For an inspection, ask your local fire department or a licensed inspector.</p>
         <p><strong>Models &amp; libraries:</strong> Groq (Qwen 3.8 27B), CLIP ViT-B/32, SlimSAM, Depth Anything V2, three.js, Draco, and Open-Meteo live wind. The example house is a 3D model we built in Blender.</p>
-        <p><a href="https://gatrees.org/fire-prevention-suppression/firewise-usa/" target="_blank" rel="noreferrer">Georgia Forestry Commission: Firewise</a> · <a href="https://www.fire.ca.gov/dspace" target="_blank" rel="noreferrer">CAL FIRE on defensible space</a> · <a href="https://www.ready.gov/be-informed" target="_blank" rel="noreferrer">Ready.gov on every kind of disaster</a></p>
-        <button className="btn" onClick={() => about.current?.close()}>Close</button>
+        <div className="about-links"><a href="https://gatrees.org/fire-prevention-suppression/firewise-usa/" target="_blank" rel="noreferrer">Georgia Forestry Commission: Firewise</a><a href="https://www.fire.ca.gov/dspace" target="_blank" rel="noreferrer">CAL FIRE defensible space</a><a href="https://www.ready.gov/be-informed" target="_blank" rel="noreferrer">Ready.gov disaster guide</a></div>
+        <button className="btn accent" onClick={() => about.current?.close()}>Close</button>
       </dialog>
     </div>
   )

@@ -40,7 +40,7 @@ export function LevelControl({ danger, level, from, onLevel, onWind, onFrom, onA
           <label>Your town<input value={town} onChange={e => setTown(e.target.value)} placeholder="e.g. Cumming, GA" required maxLength={80} autoComplete="address-level2" /></label>
           <label>This wall faces<select value={facing} onChange={e => setFacing(Number(e.target.value))}>{POINTS.map((p, i) => <option key={p} value={i}>{p}</option>)}</select></label>
           <p aria-live="polite">{note || 'The town name goes to Open-Meteo, a free weather service. Nothing else does.'}</p>
-          <div className="row"><button className="btn" disabled={busy}>{busy ? 'Checking' : 'Get the wind'}</button><button type="button" className="link" disabled={busy} onClick={() => { setTown('Cumming, GA'); void live('Cumming, GA') }}>Try Cumming, GA</button><button type="button" className="link" onClick={() => box.current?.close()}>Close</button></div>
+          <div className="row"><button className="btn accent" disabled={busy}>{busy ? 'Checking' : 'Get the wind'}</button><button type="button" className="link" disabled={busy} onClick={() => { setTown('Cumming, GA'); void live('Cumming, GA') }}>Try Cumming, GA</button><button type="button" className="link" onClick={() => box.current?.close()}>Close</button></div>
         </form>
       </dialog>
     </div>

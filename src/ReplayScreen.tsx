@@ -74,10 +74,14 @@ export function ReplayScreen({ side, scene, danger, fixed, onFixed }: Props) {
       </div>
       <section className="sheet dark" aria-label="Replay controls">
         <div className="say" aria-live="polite">
+          <span className="eyebrow">{info.name} replay</span>
           <h2>{title}</h2>
           <p>{rest.length > 0 ? `Then ${rest.length > 1 ? `${rest.slice(0, -1).join(', ')} and ${rest.at(-1)}` : rest[0]}.` : first ? HARM[first]?.[danger as 'flood']?.why ?? 'It can spread from here.' : left === 0 ? 'Every fix is in place.' : 'Tick a fix to see what changes.'}</p>
           {whole > 0 && <div className="risk-drop">
-            <p className="risk-meta">{cut === 0 ? 'No fixes ticked yet' : `Your fixes stop ${cut}% of the ${danger === 'fire' ? 'fires' : 'damage'} we simulated`}</p>
+            <div className="risk-meta">
+              <span>{cut === 0 ? 'Simulated risk remaining' : `Simulated ${danger === 'fire' ? 'fire' : 'damage'} cut by`}</span>
+              <strong className={`risk-pct ${cut === 0 ? 'zero' : ''}`}>{cut === 0 ? '100%' : `${cut}%`}</strong>
+            </div>
             <div className="risk-track"><div className="risk-fill" style={{ width: `${100 - cut}%` }} /></div>
           </div>}
         </div>
